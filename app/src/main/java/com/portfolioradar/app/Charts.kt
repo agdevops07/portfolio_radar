@@ -386,18 +386,17 @@ fun PortfolioChart(rows: List<Position>) {
                     Triple(ticker, quantity, points.toSortedMap())
                 }
             }
-            val niftyDeferred = if (showNifty) {
-                async {
-                    runCatching {
-                        if (span == Span.DAY) {
-                            History.intraday("^NSEI").associate { it.time / 300_000 to it.price }
-                        } else {
-                            History.daily("^NSEI").bars.associate { it.day to it.close }
-                        }
-                    }.getOrDefault(emptyMap())
-                }
-            } else null
-            holdingsDeferred.awaitAll() to (niftyDeferred?.await() ?: emptyMap())
+            val niftyDeferred = async<Map<Long, Double>> {
+                if (!showNifty) return@async emptyMap()
+                runCatching {
+                    if (span == Span.DAY) {
+                        History.intraday("^NSEI").associate { it.time / 300_000 to it.price }
+                    } else {
+                        History.daily("^NSEI").bars.associate { it.day to it.close }
+                    }
+                }.getOrDefault(emptyMap())
+            }
+            holdingsDeferred.awaitAll() to niftyDeferred.await()
         }
         val usable = results.filter { it.third.isNotEmpty() }
         var times = usable.flatMap { it.third.keys }.distinct().sorted()
@@ -505,7 +504,7 @@ internal fun StockDetailsTabs(
     ticker: String,
     symbol: String,
     companyName: String = "",
-    heldQty: Double = 0.0
+    heldQty: Int = 0
 ) {
     var selected by rememberSaveable(ticker) { mutableStateOf(DetailTab.CHART) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

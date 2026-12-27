@@ -154,7 +154,7 @@ object Events {
 
 /** Recent dividends, splits, and bonus actions for one stock. */
 @Composable
-fun EventsCard(ticker: String, heldQty: Double = 0.0) {
+fun EventsCard(ticker: String, heldQty: Int = 0) {
     var events by remember(ticker) { mutableStateOf(emptyList<CorporateEvent>()) }
     var message by remember(ticker) { mutableStateOf("Loading events…") }
     val tabular = TextStyle(fontFeatureSettings = TABULAR_NUMS)
