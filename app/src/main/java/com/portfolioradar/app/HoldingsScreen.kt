@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -81,57 +82,110 @@ fun HoldingsScreen() {
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize().navigationBarsPadding(),
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        item {
+            val uniqueTickers = lots.map { it.ticker }.distinct().size
+            val syncColor = if (HoldingsStore.pending) Warning else Positive
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(CardColor)
+                    .border(1.dp, Outline, RoundedCornerShape(16.dp))
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "${lots.size} lots · $uniqueTickers stocks",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimary,
+                        style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = TABULAR_NUMS)
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            Modifier
+                                .size(7.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(syncColor)
+                        )
+                        Text(
+                            if (HoldingsStore.pending) "Saved locally · pending GitHub sync" else "Synced with GitHub",
+                            fontSize = 12.sp,
+                            color = if (HoldingsStore.pending) Warning else TextSecondary
+                        )
+                    }
+                }
+                TextButton(onClick = { askToken = true }) { Text("Token") }
+            }
+        }
+
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = { editing = Editing(null, null) },
                     modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp),
                     contentPadding = PaddingValues(horizontal = 8.dp)
-                ) { Text("Add", maxLines = 1) }
+                ) { Text("+ Add", maxLines = 1) }
                 OutlinedButton(
                     onClick = { upload.launch(arrayOf("*/*")) },
                     modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp),
                     contentPadding = PaddingValues(horizontal = 8.dp)
                 ) { Text("Upload CSV", maxLines = 1) }
                 OutlinedButton(
                     onClick = { export.launch("holdings.csv") },
                     modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp),
                     contentPadding = PaddingValues(horizontal = 8.dp)
                 ) { Text("Export", maxLines = 1) }
             }
         }
 
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = {
-                        if (HoldingsStore.hasToken(context)) confirmPush = true else askToken = true
-                    },
-                    enabled = HoldingsStore.pending && !HoldingsStore.busy,
-                    modifier = Modifier.weight(1f)
-                ) { Text(if (HoldingsStore.busy) "Updating…" else "Update GitHub", maxLines = 1) }
-                TextButton(
-                    onClick = { confirmDiscard = true },
-                    enabled = HoldingsStore.pending && !HoldingsStore.busy
-                ) { Text("Discard") }
-                TextButton(onClick = { askToken = true }) { Text("Token") }
-            }
-        }
-
         if (HoldingsStore.pending) {
-            item { Text("Saved on this phone, not yet on GitHub.", fontSize = 12.sp, color = Warning) }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            if (HoldingsStore.hasToken(context)) confirmPush = true else askToken = true
+                        },
+                        enabled = !HoldingsStore.busy,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp)
+                    ) { Text(if (HoldingsStore.busy) "Updating…" else "Push to GitHub", maxLines = 1) }
+                    OutlinedButton(
+                        onClick = { confirmDiscard = true },
+                        enabled = !HoldingsStore.busy,
+                        shape = RoundedCornerShape(12.dp)
+                    ) { Text("Discard") }
+                }
+            }
         }
 
         val notice = message.ifBlank { HoldingsStore.loadError.orEmpty() }
         if (notice.isNotBlank()) {
-            item { Text(notice, fontSize = 12.sp, color = Warning) }
+            item {
+                Text(
+                    notice,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Warning.copy(alpha = 0.12f))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    fontSize = 12.sp,
+                    color = Warning
+                )
+            }
         }
-
-        item { Text("${lots.size} lots", fontSize = 12.sp, color = TextSecondary) }
 
         itemsIndexed(lots) { index, lot ->
             Row(
@@ -139,30 +193,48 @@ fun HoldingsScreen() {
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
                     .background(CardColor)
-                    .padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
+                    .border(1.dp, Outline, RoundedCornerShape(14.dp))
+                    .padding(start = 14.dp, top = 11.dp, bottom = 11.dp, end = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        lot.ticker,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = TextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            lot.ticker,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (lot.holder.isNotBlank()) {
+                            Text(
+                                lot.holder,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(InsetColor)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = TextSecondary,
+                                maxLines = 1
+                            )
+                        }
+                    }
                     Text(
                         if (hideAmounts) "Qty ••" else "${lot.quantity} @ ₹${whole(lot.buyPrice)}",
                         fontSize = 13.sp,
-                        color = TextPrimary
+                        fontWeight = FontWeight.Medium,
+                        color = TextPrimary,
+                        style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = TABULAR_NUMS)
                     )
-                    Text(
-                        listOf(lot.holder, lot.user, lot.buyDate)
-                            .filter { it.isNotBlank() }
-                            .joinToString(" · "),
-                        fontSize = 11.sp,
-                        color = TextSecondary
-                    )
+                    val meta = listOf(lot.user, lot.buyDate).filter { it.isNotBlank() }.joinToString(" · ")
+                    if (meta.isNotBlank()) {
+                        Text(meta, fontSize = 11.sp, color = TextSecondary)
+                    }
                 }
                 TextButton(onClick = { editing = Editing(index, lot) }) { Text("Edit") }
                 TextButton(onClick = { deleting = index }) { Text("Delete", color = Negative) }

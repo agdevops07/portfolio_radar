@@ -2,6 +2,8 @@ package com.portfolioradar.app
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -9,12 +11,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.async
@@ -45,9 +55,37 @@ private fun label(pattern: String, millis: Long, zone: String = "Asia/Kolkata"):
 
 @Composable
 private fun SpanPicker(selected: Span, onSelect: (Span) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Span.values().forEach {
-            Pill(it.label, selected == it, Modifier.weight(1f)) { onSelect(it) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(InsetColor)
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Span.values().forEach { span ->
+            val active = selected == span
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (active) CardColor else Color.Transparent)
+                    .then(
+                        if (active) Modifier.border(1.dp, Outline, RoundedCornerShape(8.dp))
+                        else Modifier
+                    )
+                    .clickable { onSelect(span) }
+                    .padding(vertical = 6.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    span.label,
+                    fontSize = 12.sp,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (active) Accent else TextSecondary,
+                    maxLines = 1
+                )
+            }
         }
     }
 }
@@ -68,31 +106,57 @@ private fun LineChart(data: ChartData) {
     val lineColor = if (change >= 0) Positive else Negative
     val last = data.values.size - 1
     val at = picked?.coerceIn(0, last)
+    val tabular = TextStyle(fontFeatureSettings = TABULAR_NUMS)
 
     if (at == null) {
-        Text(
-            "₹${money(data.values.last())}  ${signed(change)}% this period",
-            fontSize = 14.sp,
-            color = lineColor
-        )
-        Text("Tap or drag the chart to read a point", fontSize = 11.sp, color = TextSecondary)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                "₹${money(data.values.last())}",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                color = TextPrimary,
+                style = tabular
+            )
+            Text(
+                "${signed(change)}%",
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(lineColor.copy(alpha = 0.14f))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = lineColor,
+                style = tabular
+            )
+        }
+        Text("Tap or drag chart to inspect", fontSize = 11.sp, color = TextSecondary)
     } else {
         Text(
             "${data.labels.getOrElse(at) { "" }}  ·  ₹${money(data.values[at])}",
             fontSize = 14.sp,
-            color = TextPrimary
+            fontWeight = FontWeight.SemiBold,
+            color = TextPrimary,
+            style = tabular
         )
         val averages = listOfNotNull(
             data.sma50.getOrNull(at)?.takeIf { it.isFinite() }?.let { "50D ₹${money(it)}" },
             data.sma200.getOrNull(at)?.takeIf { it.isFinite() }?.let { "200D ₹${money(it)}" }
         ).joinToString("   ")
         val move = (data.values[at] / data.values.first() - 1) * 100
-        Text("${signed(move)}% from start   $averages", fontSize = 11.sp, color = TextSecondary)
+        Text(
+            "${signed(move)}% from start   $averages",
+            fontSize = 11.sp,
+            color = TextSecondary,
+            style = tabular
+        )
     }
 
     Row(Modifier.fillMaxWidth()) {
         Column(
-            modifier = Modifier.width(58.dp).height(170.dp),
+            modifier = Modifier.width(58.dp).height(174.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             for (step in 3 downTo 0) {
@@ -100,7 +164,8 @@ private fun LineChart(data: ChartData) {
                     "₹${whole(low + range * step / 3)}",
                     fontSize = 10.sp,
                     color = TextSecondary,
-                    maxLines = 1
+                    maxLines = 1,
+                    style = tabular
                 )
             }
         }
@@ -108,7 +173,7 @@ private fun LineChart(data: ChartData) {
         Canvas(
             Modifier
                 .weight(1f)
-                .height(170.dp)
+                .height(174.dp)
                 .pointerInput(data) {
                     detectTapGestures { picked = index(it.x, size.width) }
                 }
@@ -118,13 +183,14 @@ private fun LineChart(data: ChartData) {
                     }
                 }
         ) {
-            val inset = 6.dp.toPx()
+            val inset = 8.dp.toPx()
+            val dash = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
             fun x(i: Int) = size.width * i / last
             fun y(v: Double) =
                 inset + ((size.height - 2 * inset) * (1 - (v - low) / range)).toFloat()
             for (step in 0..3) {
                 val level = y(low + range * step / 3)
-                drawLine(Outline, Offset(0f, level), Offset(size.width, level))
+                drawLine(Outline.copy(alpha = 0.8f), Offset(0f, level), Offset(size.width, level), pathEffect = dash)
             }
             fun line(values: List<Double>): Path {
                 val path = Path()
@@ -142,13 +208,24 @@ private fun LineChart(data: ChartData) {
                 lineTo(0f, size.height)
                 close()
             }
-            drawPath(area, lineColor.copy(alpha = 0.12f))
-            drawPath(line(data.sma200), Warning, style = Stroke(1.dp.toPx()))
-            drawPath(line(data.sma50), Accent, style = Stroke(1.dp.toPx()))
-            drawPath(line(data.values), lineColor, style = Stroke(2.dp.toPx()))
+            drawPath(
+                area,
+                Brush.verticalGradient(
+                    colors = listOf(lineColor.copy(alpha = 0.22f), lineColor.copy(alpha = 0.0f)),
+                    startY = 0f,
+                    endY = size.height
+                )
+            )
+            drawPath(line(data.sma200), Warning.copy(alpha = 0.85f), style = Stroke(1.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawPath(line(data.sma50), Accent.copy(alpha = 0.9f), style = Stroke(1.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawPath(line(data.values), lineColor, style = Stroke(2.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
             if (at != null) {
-                drawLine(TextSecondary, Offset(x(at), 0f), Offset(x(at), size.height))
-                drawCircle(TextPrimary, 4.dp.toPx(), Offset(x(at), y(data.values[at])))
+                val px = x(at)
+                val py = y(data.values[at])
+                drawLine(TextSecondary.copy(alpha = 0.7f), Offset(px, 0f), Offset(px, size.height), strokeWidth = 1.dp.toPx(), pathEffect = dash)
+                drawCircle(lineColor.copy(alpha = 0.25f), 8.dp.toPx(), Offset(px, py))
+                drawCircle(CardColor, 4.5.dp.toPx(), Offset(px, py))
+                drawCircle(lineColor, 4.5.dp.toPx(), Offset(px, py), style = Stroke(2.dp.toPx()))
             }
         }
     }
@@ -158,7 +235,7 @@ private fun LineChart(data: ChartData) {
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             listOf(0, last / 2, last).forEach {
-                Text(data.labels[it], fontSize = 10.sp, color = TextSecondary)
+                Text(data.labels[it], fontSize = 10.sp, color = TextSecondary, style = tabular)
             }
         }
     }
@@ -199,12 +276,29 @@ fun StockChart(symbol: String) {
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SpanPicker(span) { span = it }
         LineChart(data)
         if (span != Span.DAY) {
-            Text("Blue: 50-day average · Amber: 200-day", fontSize = 11.sp, color = TextSecondary)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                LegendItem("50D SMA", Accent)
+                LegendItem("200D SMA", Warning)
+            }
         }
+    }
+}
+
+@Composable
+private fun LegendItem(text: String, color: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Box(
+            Modifier
+                .width(12.dp)
+                .height(2.5.dp)
+                .clip(RoundedCornerShape(50))
+                .background(color)
+        )
+        Text(text, fontSize = 11.sp, color = TextSecondary)
     }
 }
 
@@ -269,12 +363,18 @@ fun PortfolioChart(rows: List<Position>) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(18.dp))
             .background(CardColor)
+            .border(1.dp, Outline, RoundedCornerShape(18.dp))
             .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text("Portfolio value (current quantities)", fontSize = 12.sp, color = TextSecondary)
+        Text(
+            "Portfolio value (current quantities)",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            color = TextSecondary
+        )
         SpanPicker(span) { span = it }
         LineChart(data)
     }
@@ -297,13 +397,29 @@ fun FundamentalsCard(symbol: String) {
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("Fundamentals · Screener.in", fontSize = 12.sp, color = TextSecondary)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Fundamentals · Screener.in", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = TextSecondary)
         if (message.isNotEmpty()) Text(message, fontSize = 12.sp, color = TextSecondary)
         ratios.chunked(2).forEach { pair ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 pair.forEach { (name, value) ->
-                    Box(Modifier.weight(1f)) { MetricLine(name, value) }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(InsetColor)
+                            .padding(horizontal = 10.dp, vertical = 7.dp)
+                    ) {
+                        Text(name, fontSize = 10.sp, color = TextSecondary, maxLines = 1)
+                        Text(
+                            value,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TextPrimary,
+                            style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                            maxLines = 1
+                        )
+                    }
                 }
                 if (pair.size == 1) Spacer(Modifier.weight(1f))
             }

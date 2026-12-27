@@ -51,16 +51,17 @@ internal var darkMode by mutableStateOf(true)
 internal var hideAmounts by mutableStateOf(false)
 internal fun masked(text: String): String = if (hideAmounts) "₹••••" else text
 
-internal val Background: Color get() = if (darkMode) Color(0xFF000000) else Color(0xFFF4F5F7)
-internal val CardColor: Color get() = if (darkMode) Color(0xFF141416) else Color(0xFFFFFFFF)
-internal val InsetColor: Color get() = if (darkMode) Color(0xFF202024) else Color(0xFFECEEF2)
-internal val Outline: Color get() = if (darkMode) Color(0xFF2E2E34) else Color(0xFFDCDFE5)
-internal val Accent: Color get() = if (darkMode) Color(0xFF7AA2FF) else Color(0xFF2F5BEA)
-internal val Positive: Color get() = if (darkMode) Color(0xFF34D399) else Color(0xFF0A7D4B)
-internal val Negative: Color get() = if (darkMode) Color(0xFFFB7185) else Color(0xFFC62F3E)
-internal val Warning: Color get() = if (darkMode) Color(0xFFFBBF24) else Color(0xFF915B00)
-internal val TextPrimary: Color get() = if (darkMode) Color(0xFFF5F5F7) else Color(0xFF121317)
-internal val TextSecondary: Color get() = if (darkMode) Color(0xFFA1A1AA) else Color(0xFF575D69)
+internal val Background: Color get() = if (darkMode) Color(0xFF0A0D12) else Color(0xFFF6F7FA)
+internal val CardColor: Color get() = if (darkMode) Color(0xFF121720) else Color(0xFFFFFFFF)
+internal val InsetColor: Color get() = if (darkMode) Color(0xFF1A2130) else Color(0xFFEEF1F6)
+internal val Outline: Color get() = if (darkMode) Color(0xFF263042) else Color(0xFFE2E7F0)
+internal val Accent: Color get() = if (darkMode) Color(0xFF60A5FA) else Color(0xFF2563EB)
+internal val Positive: Color get() = if (darkMode) Color(0xFF22C55E) else Color(0xFF059669)
+internal val Negative: Color get() = if (darkMode) Color(0xFFF43F5E) else Color(0xFFE11D48)
+internal val Warning: Color get() = if (darkMode) Color(0xFFF59E0B) else Color(0xFFB45309)
+internal val TextPrimary: Color get() = if (darkMode) Color(0xFFF1F5F9) else Color(0xFF0F172A)
+internal val TextSecondary: Color get() = if (darkMode) Color(0xFF94A3B8) else Color(0xFF64748B)
+internal const val TABULAR_NUMS = "tnum"
 
 private val stockOrder = listOf(
     "FIEMIND", "HALDYNGL", "INFOBEAN", "JASH", "RACLGEAR",
@@ -167,26 +168,33 @@ private fun AppTabs(context: Context) {
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
-            modifier = Modifier.fillMaxWidth().statusBarsPadding()
-                .padding(start = 16.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Background)
+                .statusBarsPadding()
+                .padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(
-                TAB_TITLES[tab],
-                modifier = Modifier.weight(1f),
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary
-            )
-            TextButton(onClick = {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    TAB_TITLES[tab],
+                    fontSize = 23.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TextPrimary,
+                    letterSpacing = (-0.4).sp
+                )
+            }
+            HeaderToggleChip(if (hideAmounts) "Show ₹" else "Hide ₹", hideAmounts) {
                 hideAmounts = !hideAmounts
                 prefs.edit().putBoolean("hide", hideAmounts).apply()
-            }) { Text(if (hideAmounts) "Show ₹" else "Hide ₹") }
-            TextButton(onClick = {
+            }
+            HeaderToggleChip(if (darkMode) "☀ Day" else "☾ Night", false) {
                 darkMode = !darkMode
                 prefs.edit().putBoolean("dark", darkMode).apply()
-            }) { Text(if (darkMode) "☀ Day" else "☾ Night") }
+            }
         }
+        HorizontalDivider(color = Outline.copy(alpha = 0.7f))
         Box(Modifier.weight(1f).consumeWindowInsets(WindowInsets.navigationBars)) {
             saved.SaveableStateProvider(tab) {
                 when (tab) {
@@ -196,39 +204,80 @@ private fun AppTabs(context: Context) {
                 }
             }
         }
-        NavigationBar(containerColor = CardColor) {
+        HorizontalDivider(color = Outline.copy(alpha = 0.8f))
+        NavigationBar(
+            containerColor = CardColor,
+            tonalElevation = 0.dp
+        ) {
             TAB_TITLES.forEachIndexed { index, title ->
                 NavigationBarItem(
                     selected = tab == index,
                     onClick = { tab = index },
                     icon = { TabIcon(index) },
-                    label = { Text(title) }
+                    label = {
+                        Text(
+                            title,
+                            fontSize = 11.sp,
+                            fontWeight = if (tab == index) FontWeight.SemiBold else FontWeight.Medium
+                        )
+                    },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = Accent,
+                        selectedTextColor = Accent,
+                        indicatorColor = Accent.copy(alpha = 0.14f),
+                        unselectedIconColor = TextSecondary,
+                        unselectedTextColor = TextSecondary
+                    )
                 )
             }
         }
     }
 }
 
+@Composable
+private fun HeaderToggleChip(label: String, active: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(50)
+    Text(
+        label,
+        modifier = Modifier
+            .clip(shape)
+            .background(if (active) Accent.copy(alpha = 0.16f) else CardColor)
+            .border(1.dp, if (active) Accent else Outline, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 11.dp, vertical = 6.dp),
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Medium,
+        color = if (active) Accent else TextSecondary,
+        maxLines = 1
+    )
+}
+
 /** Drawn here so no icon library is needed. */
 @Composable
 private fun TabIcon(index: Int) {
     val color = LocalContentColor.current
-    Canvas(Modifier.size(22.dp)) {
-        val w = 2.dp.toPx()
-        val line = Stroke(w)
+    Canvas(Modifier.size(21.dp)) {
+        val w = 1.9.dp.toPx()
+        val line = Stroke(w, cap = androidx.compose.ui.graphics.StrokeCap.Round)
         when (index) {
             0 -> {
                 drawCircle(color, size.minDimension / 2 - w, style = line)
-                drawLine(color, center, Offset(center.x, w), w)
-                drawLine(color, center, Offset(size.width - w, center.y), w)
+                drawLine(color, center, Offset(center.x, w + 1.dp.toPx()), w, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                drawLine(color, center, Offset(size.width - w - 1.dp.toPx(), center.y), w, cap = androidx.compose.ui.graphics.StrokeCap.Round)
             }
             1 -> {
                 drawCircle(color, size.minDimension / 2 - w, style = line)
                 drawCircle(color, size.minDimension / 5, style = line)
-                drawLine(color, center, Offset(size.width * 0.82f, size.height * 0.18f), w)
+                drawLine(color, center, Offset(size.width * 0.8f, size.height * 0.2f), w, cap = androidx.compose.ui.graphics.StrokeCap.Round)
             }
-            else -> listOf(0.25f, 0.5f, 0.75f).forEach {
-                drawLine(color, Offset(w, size.height * it), Offset(size.width - w, size.height * it), w)
+            else -> listOf(0.26f, 0.5f, 0.74f).forEach {
+                drawLine(
+                    color,
+                    Offset(w, size.height * it),
+                    Offset(size.width - w, size.height * it),
+                    w,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round
+                )
             }
         }
     }
@@ -366,10 +415,7 @@ fun Dashboard(context: Context) {
     }
 
     LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .navigationBarsPadding(),
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -468,7 +514,7 @@ fun Dashboard(context: Context) {
                 imported = result.second
                 live = false
                 asOf = result.first
-                importSuccess = "Imported 10 stocks successfully."
+                importSuccess = "Imported ${result.second.size} stocks successfully."
                 showImport = false
             }
         )
@@ -522,28 +568,55 @@ private fun Banner(message: String, color: Color) {
 private fun Summary(stocks: List<StockSnapshot>) {
     val gainers = stocks.count { it.change > 0 }
     val losers = stocks.count { it.change < 0 }
+    val flat = (stocks.size - gainers - losers).coerceAtLeast(0)
     val average = if (stocks.isEmpty()) 0.0 else stocks.sumOf { it.change } / stocks.size
     val above200 = stocks.count { it.sma200Pct > 0 }
 
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(18.dp))
             .background(CardColor)
-            .padding(14.dp)
+            .border(1.dp, Outline, RoundedCornerShape(18.dp))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Simple average of the day's % changes, not weighted by holding size.
-        Stat("Avg. change", "${signed(average)}%", toneOf(average), Modifier.weight(1f))
-        Stat("Up / Down", "$gainers / $losers", TextPrimary, Modifier.weight(1f))
-        Stat("Above 200D", "$above200 of ${stocks.size}", TextPrimary, Modifier.weight(1f))
+        Row {
+            // Simple average of the day's % changes, not weighted by holding size.
+            Stat("Avg. change", "${signed(average)}%", toneOf(average), Modifier.weight(1f))
+            Stat("Up / Down", "$gainers / $losers", TextPrimary, Modifier.weight(1f))
+            Stat("Above 200D", "$above200 of ${stocks.size}", TextPrimary, Modifier.weight(1f))
+        }
+        if (stocks.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(5.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(InsetColor),
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                if (gainers > 0) Box(Modifier.weight(gainers.toFloat()).fillMaxHeight().background(Positive))
+                if (flat > 0) Box(Modifier.weight(flat.toFloat()).fillMaxHeight().background(TextSecondary.copy(alpha = 0.35f)))
+                if (losers > 0) Box(Modifier.weight(losers.toFloat()).fillMaxHeight().background(Negative))
+            }
+        }
     }
 }
 
 @Composable
 internal fun Stat(label: String, value: String, color: Color, modifier: Modifier = Modifier) {
     Column(modifier = modifier) {
-        Text(label, fontSize = 11.sp, color = TextSecondary)
-        Text(value, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = color)
+        Text(label, fontSize = 11.sp, color = TextSecondary, maxLines = 1)
+        Spacer(Modifier.height(1.dp))
+        Text(
+            value,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = color,
+            style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+            maxLines = 1
+        )
     }
 }
 
@@ -558,15 +631,16 @@ internal fun Pill(
     Box(
         modifier = modifier
             .clip(shape)
-            .background(if (selected) Accent.copy(alpha = 0.18f) else Color.Transparent)
+            .background(if (selected) Accent.copy(alpha = 0.16f) else CardColor)
             .border(1.dp, if (selected) Accent else Outline, shape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 9.dp),
+            .padding(horizontal = 10.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text,
             fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             color = if (selected) Accent else TextSecondary,
             maxLines = 1
         )
@@ -576,6 +650,7 @@ internal fun Pill(
 @Composable
 fun StockCard(stock: StockSnapshot) {
     var expanded by rememberSaveable { mutableStateOf(false) }
+    val tabular = TextStyle(fontFeatureSettings = TABULAR_NUMS)
 
     Card(
         modifier = Modifier
@@ -608,12 +683,13 @@ fun StockCard(stock: StockSnapshot) {
                     )
                 }
                 Spacer(Modifier.width(8.dp))
-                Column(horizontalAlignment = Alignment.End) {
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(
                         "₹${money(stock.close)}",
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
-                        color = TextPrimary
+                        color = TextPrimary,
+                        style = tabular
                     )
                     Tag("${signed(stock.change)}%", toneOf(stock.change))
                 }
@@ -630,23 +706,30 @@ fun StockCard(stock: StockSnapshot) {
             }
 
             Spacer(Modifier.height(10.dp))
-            Row {
-                Text(
-                    "RSI daily ${money(stock.rsiDaily)}",
-                    modifier = Modifier.weight(1f),
-                    fontSize = 12.sp,
-                    color = TextSecondary
-                )
-                Text(
-                    "Weekly ${money(stock.rsiWeekly)}",
-                    fontSize = 12.sp,
-                    color = TextSecondary
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "RSI daily ${money(stock.rsiDaily)}",
+                        modifier = Modifier.weight(1f),
+                        fontSize = 11.sp,
+                        color = TextSecondary,
+                        style = tabular
+                    )
+                    Text(
+                        "Weekly ${money(stock.rsiWeekly)}",
+                        fontSize = 11.sp,
+                        color = TextSecondary,
+                        style = tabular
+                    )
+                }
+                if (stock.rsiDaily.isFinite()) {
+                    RsiGauge(stock.rsiDaily)
+                }
             }
 
             if (expanded) {
                 Spacer(Modifier.height(14.dp))
-                HorizontalDivider(color = Outline)
+                HorizontalDivider(color = Outline.copy(alpha = 0.7f))
                 Spacer(Modifier.height(12.dp))
 
                 StockChart(stock.symbol)
@@ -674,9 +757,33 @@ fun StockCard(stock: StockSnapshot) {
                 modifier = Modifier.fillMaxWidth(),
                 textAlign = TextAlign.Center,
                 fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
                 color = Accent
             )
         }
+    }
+}
+
+@Composable
+private fun RsiGauge(rsi: Double) {
+    val fraction = (rsi / 100.0).toFloat().coerceIn(0f, 1f)
+    val color = when {
+        rsi >= 70 -> Negative
+        rsi <= 30 -> Positive
+        else -> Accent
+    }
+    Canvas(modifier = Modifier.fillMaxWidth().height(8.dp)) {
+        val track = 4.dp.toPx()
+        val top = (size.height - track) / 2
+        drawRoundRect(
+            color = InsetColor,
+            topLeft = Offset(0f, top),
+            size = size.copy(height = track),
+            cornerRadius = CornerRadius(track / 2)
+        )
+        drawLine(Outline, Offset(size.width * 0.3f, 0f), Offset(size.width * 0.3f, size.height), 1.dp.toPx())
+        drawLine(Outline, Offset(size.width * 0.7f, 0f), Offset(size.width * 0.7f, size.height), 1.dp.toPx())
+        drawCircle(color, 3.8.dp.toPx(), Offset(size.width * fraction, size.height / 2))
     }
 }
 
@@ -690,16 +797,19 @@ private fun Tag(text: String, color: Color) {
             .padding(horizontal = 8.dp, vertical = 3.dp),
         fontSize = 11.sp,
         fontWeight = FontWeight.SemiBold,
-        color = color
+        color = color,
+        style = TextStyle(fontFeatureSettings = TABULAR_NUMS)
     )
 }
 
 @Composable
 private fun SmaBox(label: String, value: Double, modifier: Modifier = Modifier) {
+    val tone = toneOf(value)
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(InsetColor)
+            .background(if (value.isFinite()) tone.copy(alpha = 0.08f) else InsetColor)
+            .border(1.dp, if (value.isFinite()) tone.copy(alpha = 0.18f) else Outline, RoundedCornerShape(10.dp))
             .padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -708,7 +818,8 @@ private fun SmaBox(label: String, value: Double, modifier: Modifier = Modifier) 
             "${signed(value)}%",
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
-            color = toneOf(value)
+            color = tone,
+            style = TextStyle(fontFeatureSettings = TABULAR_NUMS)
         )
     }
 }
@@ -729,7 +840,7 @@ private fun RangeBar(title: String, low: Double, high: Double, current: Double) 
                 .fillMaxWidth()
                 .height(16.dp)
         ) {
-            val radius = 6.dp.toPx()
+            val radius = 5.5.dp.toPx()
             val track = 4.dp.toPx()
             val top = (size.height - track) / 2
             val x = radius + (size.width - radius * 2) * fraction
@@ -740,22 +851,32 @@ private fun RangeBar(title: String, low: Double, high: Double, current: Double) 
                 size = size.copy(height = track),
                 cornerRadius = CornerRadius(track / 2)
             )
-            drawCircle(Accent, radius, Offset(x, size.height / 2))
+            drawRoundRect(
+                color = Accent.copy(alpha = 0.45f),
+                topLeft = Offset(0f, top),
+                size = size.copy(width = x, height = track),
+                cornerRadius = CornerRadius(track / 2)
+            )
+            drawCircle(CardColor, radius, Offset(x, size.height / 2))
+            drawCircle(Accent, radius, Offset(x, size.height / 2), style = Stroke(2.dp.toPx()))
         }
         Row {
             Text(
                 "₹${money(low)}",
                 modifier = Modifier.weight(1f),
-                style = TextStyle(fontSize = 11.sp, color = TextPrimary)
+                style = TextStyle(fontSize = 11.sp, color = TextPrimary, fontFeatureSettings = TABULAR_NUMS)
             )
-            Text("₹${money(high)}", style = TextStyle(fontSize = 11.sp, color = TextPrimary))
+            Text(
+                "₹${money(high)}",
+                style = TextStyle(fontSize = 11.sp, color = TextPrimary, fontFeatureSettings = TABULAR_NUMS)
+            )
         }
     }
 }
 
 @Composable
 private fun MetricPair(label1: String, value1: String, label2: String, value2: String) {
-    Row {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.weight(1f)) { MetricLine(label1, value1) }
         Box(Modifier.weight(1f)) { MetricLine(label2, value2) }
     }
@@ -765,7 +886,13 @@ private fun MetricPair(label1: String, value1: String, label2: String, value2: S
 fun MetricLine(label: String, value: String) {
     Column(modifier = Modifier.padding(vertical = 4.dp)) {
         Text(label, fontSize = 11.sp, color = TextSecondary)
-        Text(value, fontSize = 13.sp, color = TextPrimary)
+        Text(
+            value,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = TextPrimary,
+            style = TextStyle(fontFeatureSettings = TABULAR_NUMS)
+        )
     }
 }
 

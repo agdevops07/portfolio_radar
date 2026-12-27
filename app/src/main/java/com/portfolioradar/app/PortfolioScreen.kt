@@ -3,6 +3,7 @@ package com.portfolioradar.app
 import androidx.activity.ComponentActivity
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -91,22 +92,42 @@ fun PortfolioScreen() {
     val totalValue = rows.sumOf { it.quantity * (quotes[it.ticker]?.price ?: 0.0) }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize().navigationBarsPadding(),
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    Modifier
+                        .size(7.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(if (Market.isOpen()) Positive else TextSecondary.copy(alpha = 0.6f))
+                )
                 Text(
                     QuoteStore.timeText() +
-                            if (Market.isOpen()) "" else " · market closed",
+                            if (Market.isOpen()) " · Live" else " · Market closed",
                     modifier = Modifier.weight(1f),
                     fontSize = 12.sp,
-                    color = TextSecondary
+                    color = TextSecondary,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                 )
-                TextButton(enabled = !loading, onClick = { refreshCount++ }) {
-                    Text(if (loading) "Refreshing…" else "Refresh")
-                }
+                Text(
+                    if (loading) "Refreshing…" else "↻ Refresh",
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(CardColor)
+                        .border(1.dp, Outline, RoundedCornerShape(50))
+                        .clickable(enabled = !loading) { refreshCount++ }
+                        .padding(horizontal = 11.dp, vertical = 5.dp),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = if (loading) TextSecondary else Accent
+                )
             }
         }
 
@@ -114,6 +135,11 @@ fun PortfolioScreen() {
             item {
                 Text(
                     "Couldn't fetch: ${failed.joinToString()}\n${QuoteStore.error.orEmpty()}",
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Warning.copy(alpha = 0.12f))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                     fontSize = 12.sp,
                     color = Warning
                 )
@@ -144,11 +170,15 @@ fun PortfolioScreen() {
         }
 
         if (rows.isEmpty()) {
-            item { Text(
-                if (tickers.isEmpty()) "No holdings yet. Add them in the Holdings tab."
-                else "No holdings for this combination.",
-                color = TextSecondary
-            ) }
+            item {
+                Text(
+                    if (tickers.isEmpty()) "No holdings yet. Add them in the Holdings tab."
+                    else "No holdings for this combination.",
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    color = TextSecondary
+                )
+            }
         }
 
         items(rows, key = { it.ticker }) { position ->
@@ -189,39 +219,63 @@ private fun Totals(rows: List<Position>, quotes: Map<String, Quote>) {
         val q = quotes.getValue(p.ticker)
         q.previousClose?.let { p.quantity * (q.price - it) } ?: 0.0
     }
+    val before = priced.sumOf { p ->
+        val q = quotes.getValue(p.ticker)
+        q.previousClose?.let { p.quantity * it } ?: 0.0
+    }
+    val dayPercent = if (before > 0) day / before * 100 else 0.0
     val gain = value - cost
+    val totalPercent = if (cost > 0) gain / cost * 100 else 0.0
+    val tabular = androidx.compose.ui.text.TextStyle(fontFeatureSettings = TABULAR_NUMS)
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(18.dp))
             .background(CardColor)
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .border(1.dp, Outline, RoundedCornerShape(18.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Row {
-            Stat("Current value", masked("₹${whole(value)}"), TextPrimary, Modifier.weight(1f))
-            Stat("Invested", masked("₹${whole(cost)}"), TextPrimary, Modifier.weight(1f))
-        }
-        Row {
-            val before = priced.sumOf { p ->
-                val q = quotes.getValue(p.ticker)
-                q.previousClose?.let { p.quantity * it } ?: 0.0
+        Row(verticalAlignment = Alignment.Top) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Current value", fontSize = 11.sp, color = TextSecondary, fontWeight = FontWeight.Medium)
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    masked("₹${whole(value)}"),
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TextPrimary,
+                    letterSpacing = (-0.6).sp,
+                    style = tabular
+                )
             }
-            val dayPercent = if (before > 0) day / before * 100 else 0.0
-            Stat(
-                "Day P&L (${signed(dayPercent)}%)",
-                masked(signedRupees(day)),
-                toneOf(day),
-                Modifier.weight(1f)
-            )
-            val percent = if (cost > 0) gain / cost * 100 else 0.0
-            Stat(
-                "Total P&L (${signed(percent)}%)",
-                masked(signedRupees(gain)),
-                toneOf(gain),
-                Modifier.weight(1f)
-            )
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    "Day ${signed(dayPercent)}%",
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(toneOf(day).copy(alpha = 0.14f))
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = toneOf(day),
+                    style = tabular
+                )
+                Text(
+                    "Total ${signed(totalPercent)}%",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = toneOf(gain),
+                    style = tabular
+                )
+            }
+        }
+        HorizontalDivider(color = Outline.copy(alpha = 0.8f))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Stat("Invested", masked("₹${whole(cost)}"), TextPrimary, Modifier.weight(1f))
+            Stat("Day P&L", masked(signedRupees(day)), toneOf(day), Modifier.weight(1f))
+            Stat("Total P&L", masked(signedRupees(gain)), toneOf(gain), Modifier.weight(1f))
         }
         if (priced.size < rows.size) {
             Text(
@@ -239,67 +293,109 @@ private fun PositionCard(position: Position, quote: Quote?, pricesOnly: Boolean,
     val symbol = position.ticker.removeSuffix(".NS").removeSuffix("-SM")
     val previous = quote?.previousClose
     val change = if (quote != null && previous != null) quote.price - previous else null
+    val changePct = if (change != null && previous != null && previous > 0) change / previous * 100 else null
+    val tabular = androidx.compose.ui.text.TextStyle(fontFeatureSettings = TABULAR_NUMS)
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(CardColor)
+            .border(1.dp, Outline, RoundedCornerShape(16.dp))
             .clickable { expanded = !expanded }
             .animateContentSize()
             .padding(14.dp)
     ) {
-        Row {
+        Row(verticalAlignment = Alignment.Top) {
             Column(modifier = Modifier.weight(1f)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
                         position.ticker.substringBefore('.').removeSuffix("-SM"),
-                        modifier = Modifier.alignByBaseline(),
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                         color = TextPrimary,
                         maxLines = 1
                     )
-                    Text(
-                        "Prev ${previous?.let { "₹${whole(it)}" } ?: "—"}",
-                        modifier = Modifier.alignByBaseline(),
-                        fontSize = 12.sp,
-                        color = TextSecondary,
-                        maxLines = 1
-                    )
+                    if (weight != null && !pricesOnly) {
+                        Text(
+                            "${String.format(java.util.Locale.US, "%.1f", weight)}%",
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(InsetColor)
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TextSecondary,
+                            style = tabular
+                        )
+                    }
                 }
-                if (!pricesOnly) {
-                    Text(
-                        (if (hideAmounts) "Qty ••" else "${position.quantity} @ ₹${whole(position.averagePrice)}") +
-                                (weight?.let { " · ${String.format(java.util.Locale.US, "%.1f", it)}%" } ?: ""),
-                        fontSize = 12.sp,
-                        color = TextSecondary
-                    )
-                }
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    buildString {
+                        append("Prev ${previous?.let { "₹${whole(it)}" } ?: "—"}")
+                        if (!pricesOnly) {
+                            append(" · ")
+                            append(if (hideAmounts) "Qty ••" else "${position.quantity} @ ₹${whole(position.averagePrice)}")
+                        }
+                    },
+                    fontSize = 12.sp,
+                    color = TextSecondary,
+                    style = tabular
+                )
             }
-            Column(horizontalAlignment = Alignment.End) {
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     quote?.let { "₹${whole(it.price)}" } ?: "—",
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
-                    color = TextPrimary
+                    color = TextPrimary,
+                    style = tabular
                 )
-                if (change != null && previous != null) {
+                if (change != null && changePct != null) {
                     Text(
-                        "${signed(change)} (${signed(change / previous * 100)}%)",
-                        fontSize = 12.sp,
-                        color = toneOf(change)
+                        "${signed(changePct)}% (${signed(change)})",
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(toneOf(change).copy(alpha = 0.14f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = toneOf(change),
+                        style = tabular
                     )
                 }
                 if (stale && quote != null) {
-                    Text("Old price", fontSize = 11.sp, color = Warning)
+                    Text("Old price", fontSize = 10.sp, color = Warning, fontWeight = FontWeight.Medium)
                 }
             }
         }
 
-        if (!pricesOnly) {
+        if (!pricesOnly && weight != null) {
             Spacer(Modifier.height(8.dp))
-            HorizontalDivider(color = Outline)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(InsetColor)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth((weight / 100.0).toFloat().coerceIn(0.01f, 1f))
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(50))
+                        .background(Accent.copy(alpha = 0.75f))
+                )
+            }
+        }
+
+        if (!pricesOnly) {
+            Spacer(Modifier.height(10.dp))
+            HorizontalDivider(color = Outline.copy(alpha = 0.7f))
             Spacer(Modifier.height(8.dp))
             Row {
                 Column(modifier = Modifier.weight(1f)) {
@@ -308,7 +404,9 @@ private fun PositionCard(position: Position, quote: Quote?, pricesOnly: Boolean,
                     Text(
                         dayGain?.let { masked(signedRupees(it)) } ?: "—",
                         fontSize = 13.sp,
-                        color = dayGain?.let { toneOf(it) } ?: TextSecondary
+                        fontWeight = FontWeight.SemiBold,
+                        color = dayGain?.let { toneOf(it) } ?: TextSecondary,
+                        style = tabular
                     )
                 }
                 Column(horizontalAlignment = Alignment.End) {
@@ -319,7 +417,9 @@ private fun PositionCard(position: Position, quote: Quote?, pricesOnly: Boolean,
                             "${masked(signedRupees(it))} (${signed(it / position.invested * 100)}%)"
                         } ?: "—",
                         fontSize = 13.sp,
-                        color = gain?.let { toneOf(it) } ?: TextSecondary
+                        fontWeight = FontWeight.SemiBold,
+                        color = gain?.let { toneOf(it) } ?: TextSecondary,
+                        style = tabular
                     )
                 }
             }
@@ -327,9 +427,21 @@ private fun PositionCard(position: Position, quote: Quote?, pricesOnly: Boolean,
 
         if (expanded) {
             Spacer(Modifier.height(12.dp))
+            HorizontalDivider(color = Outline.copy(alpha = 0.7f))
+            Spacer(Modifier.height(12.dp))
             StockChart(symbol)
             Spacer(Modifier.height(12.dp))
             FundamentalsCard(symbol)
         }
+
+        Spacer(Modifier.height(6.dp))
+        Text(
+            if (expanded) "Show less ▲" else "Chart & fundamentals ▼",
+            modifier = Modifier.fillMaxWidth(),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            color = Accent
+        )
     }
 }
