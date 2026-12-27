@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">PortfolioRadar</string>
+    <string name="widget_portfolio_label">Portfolio value</string>
+    <string name="widget_portfolio_desc">Live portfolio value, breadth bar, best and worst movers, and filterable holdings grid.</string>
 </resources>

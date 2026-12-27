@@ -11,12 +11,12 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.text.SpannableString
 import android.text.style.RelativeSizeSpan
 import android.view.View
-import android.os.Build
-import android.widget.RemoteViewsService
 import android.widget.RemoteViews
+import android.widget.RemoteViewsService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -24,24 +24,88 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private const val ACTION_REFRESH = "com.portfolioradar.app.REFRESH_WIDGET"
+private const val ACTION_USERS = "com.portfolioradar.app.WIDGET_USERS"
+private const val ACTION_PICK = "com.portfolioradar.app.WIDGET_PICK"
+private const val ACTION_VIEW = "com.portfolioradar.app.WIDGET_VIEW"
+private const val EXTRA_PICK = "pick"
+private const val EXTRA_OPEN_APP = "open_app"
 private const val WIDGET_PREFS = "widgets"
 private const val JOB_ID = 1001
 private const val NOW_JOB_ID = 1002
-private const val ACTION_USERS = "com.portfolioradar.app.WIDGET_USERS"
-private const val ACTION_PICK = "com.portfolioradar.app.WIDGET_PICK"
-private const val EXTRA_PICK = "pick"
-private const val ACTION_VIEW = "com.portfolioradar.app.WIDGET_VIEW"
 private const val FIFTEEN_MINUTES = 15 * 60 * 1000L
+private const val REFRESH_POLL_MS = 500L
+private const val REFRESH_TIMEOUT_MS = 8_000L
 
-private fun loadData(context: Context) {
+const val EXTRA_OPEN_TAB = "open_tab"
+
+private fun loadWidgetData(context: Context) {
     HoldingsStore.load(context)
     QuoteStore.load(context)
+}
+
+internal fun appHideAmounts(context: Context): Boolean =
+    context.getSharedPreferences("theme", Context.MODE_PRIVATE).getBoolean("hide", false)
+
+internal fun widgetColorForMove(context: Context, value: Double?): Int = when (WidgetMath.signBucket(value)) {
+    1 -> context.getColor(R.color.widget_positive)
+    -1 -> context.getColor(R.color.widget_negative)
+    else -> context.getColor(R.color.widget_text_secondary)
+}
+
+internal fun statusDotDrawable(status: MarketStatus): Int = when (status) {
+    MarketStatus.LIVE -> R.drawable.dot_live
+    MarketStatus.CLOSED -> R.drawable.dot_closed
+    MarketStatus.STALE -> R.drawable.dot_stale
+}
+
+internal fun openAppPendingIntent(
+    context: Context,
+    requestCode: Int,
+    tab: Int = 0
+): PendingIntent {
+    val intent = Intent(context, MainActivity::class.java)
+        .putExtra(EXTRA_OPEN_TAB, tab)
+        .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        .setData(Uri.parse("portfolioradar://open/$tab/$requestCode"))
+    val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    return PendingIntent.getActivity(context, requestCode, intent, flags)
+}
+
+internal fun clearWidgetPrefs(context: Context, id: Int) {
+    PortfolioWidget.prefs(context).edit()
+        .remove("user_$id")
+        .remove("holder_$id")
+        .remove("holdings_$id")
+        .remove("picking_$id")
+        .remove("sort_$id")
+        .remove("privacy_$id")
+        .remove("ticker_$id")
+        .remove("show_pnl_$id")
+        .apply()
+}
+
+internal fun formatStatusNote(
+    status: MarketStatus,
+    rowsEmpty: Boolean,
+    missing: Int,
+    old: Int
+): String = when {
+    rowsEmpty -> "No holdings"
+    missing > 0 -> "$missing missing · ${QuoteStore.timeText()}"
+    old > 0 -> "$old stale · ${QuoteStore.timeText()}"
+    QuoteStore.fetchedAt == 0L -> "Tap ↻ to load prices"
+    status == MarketStatus.LIVE -> "Live · ${QuoteStore.timeText()}"
+    status == MarketStatus.STALE -> "Stale · ${QuoteStore.timeText()}"
+    else -> "Closed · ${QuoteStore.timeText()}"
 }
 
 class PortfolioWidget : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        loadData(context)
+        loadWidgetData(context)
+        val edit = prefs(context).edit()
+        ids.forEach { edit.putBoolean("picking_$it", false) }
+        edit.apply()
         ids.forEach { render(context, manager, it) }
         schedule(context)
     }
@@ -50,27 +114,41 @@ class PortfolioWidget : AppWidgetProvider() {
         val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, 0)
         when (intent.action) {
             ACTION_REFRESH -> {
-                val views = RemoteViews(context.packageName, R.layout.widget_portfolio)
-                views.setTextViewText(R.id.widget_note, "Refreshing…")
                 val manager = AppWidgetManager.getInstance(context)
-                manager.getAppWidgetIds(ComponentName(context, PortfolioWidget::class.java))
-                    .forEach { manager.partiallyUpdateAppWidget(it, views) }
-                loadData(context)
+                val targetIds = manager.getAppWidgetIds(ComponentName(context, PortfolioWidget::class.java))
+                val edit = prefs(context).edit()
+                targetIds.forEach { edit.putBoolean("picking_$it", false) }
+                edit.apply()
+
+                val refreshing = RemoteViews(context.packageName, R.layout.widget_portfolio)
+                refreshing.setTextViewText(R.id.widget_note, "Refreshing…")
+                targetIds.forEach { manager.partiallyUpdateAppWidget(it, refreshing) }
+
+                loadWidgetData(context)
                 val before = QuoteStore.fetchedAt
                 refreshNow(context)
-                // If Android delays the job, don't leave "Refreshing…" on screen.
+
                 val pending = goAsync()
                 CoroutineScope(Dispatchers.Main).launch {
                     try {
-                        delay(8_000)
-                        QuoteStore.load(context)
-                        val waiting = QuoteStore.fetchedAt == before
+                        var elapsed = 0L
+                        var updated = false
+                        while (elapsed < REFRESH_TIMEOUT_MS) {
+                            delay(REFRESH_POLL_MS)
+                            elapsed += REFRESH_POLL_MS
+                            QuoteStore.load(context)
+                            if (QuoteStore.fetchedAt != before) {
+                                updated = true
+                                break
+                            }
+                        }
                         updateAll(context)
-                        if (waiting) {
+                        if (!updated) {
                             val late = RemoteViews(context.packageName, R.layout.widget_portfolio)
+                            late.setImageViewResource(R.id.widget_status_dot, R.drawable.dot_stale)
                             late.setTextViewText(
                                 R.id.widget_note,
-                                "Not updated yet · ${QuoteStore.timeText()}"
+                                "Waiting for network · ${QuoteStore.timeText()}"
                             )
                             manager.getAppWidgetIds(
                                 ComponentName(context, PortfolioWidget::class.java)
@@ -82,32 +160,40 @@ class PortfolioWidget : AppWidgetProvider() {
                 }
             }
             ACTION_USERS -> {
-                loadData(context)
+                loadWidgetData(context)
                 prefs(context).edit()
                     .putBoolean("picking_$id", !prefs(context).getBoolean("picking_$id", false))
                     .apply()
                 render(context, AppWidgetManager.getInstance(context), id)
             }
             ACTION_VIEW -> {
-                loadData(context)
+                loadWidgetData(context)
                 prefs(context).edit()
                     .putBoolean("holdings_$id", !showsHoldings(context, id))
                     .putBoolean("picking_$id", false)
                     .apply()
                 render(context, AppWidgetManager.getInstance(context), id)
             }
-            ACTION_PICK -> intent.getStringExtra(EXTRA_PICK)?.let {
-                loadData(context)
-                selectUser(context, id, it)
+            ACTION_PICK -> {
+                if (intent.getBooleanExtra(EXTRA_OPEN_APP, false)) {
+                    val launch = Intent(context, MainActivity::class.java)
+                        .putExtra(EXTRA_OPEN_TAB, 0)
+                        .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                    context.startActivity(launch)
+                } else {
+                    intent.getStringExtra(EXTRA_PICK)?.let {
+                        loadWidgetData(context)
+                        selectUser(context, id, it)
+                    }
+                }
             }
             else -> super.onReceive(context, intent)
         }
     }
 
     override fun onDeleted(context: Context, ids: IntArray) {
-        val edit = context.getSharedPreferences(WIDGET_PREFS, Context.MODE_PRIVATE).edit()
-        ids.forEach { edit.remove("user_$it") }
-        edit.apply()
+        ids.forEach { clearWidgetPrefs(context, it) }
+        cancelJobIfNoWidgets(context)
     }
 
     companion object {
@@ -117,8 +203,53 @@ class PortfolioWidget : AppWidgetProvider() {
         fun showsHoldings(context: Context, id: Int): Boolean =
             prefs(context).getBoolean("holdings_$id", false)
 
+        fun selectedUser(context: Context, id: Int): String =
+            prefs(context).getString("user_$id", "").orEmpty()
+
+        fun selectedHolder(context: Context, id: Int): String =
+            prefs(context).getString("holder_$id", "").orEmpty()
+
+        fun selectedSort(context: Context, id: Int): WidgetSort =
+            WidgetSort.fromKey(prefs(context).getString("sort_$id", WidgetSort.AUTO.key))
+
+        fun selectedPrivacy(context: Context, id: Int): WidgetPrivacy =
+            WidgetPrivacy.fromKey(prefs(context).getString("privacy_$id", WidgetPrivacy.FOLLOW_APP.key))
+
+        fun hideAmounts(context: Context, id: Int): Boolean =
+            WidgetMath.effectiveHideAmounts(selectedPrivacy(context, id), appHideAmounts(context))
+
+        fun configure(
+            context: Context,
+            id: Int,
+            user: String,
+            holder: String,
+            holdings: Boolean,
+            sort: WidgetSort,
+            privacy: WidgetPrivacy
+        ) {
+            prefs(context).edit()
+                .putString("user_$id", user)
+                .putString("holder_$id", holder)
+                .putBoolean("holdings_$id", holdings)
+                .putBoolean("picking_$id", false)
+                .putString("sort_$id", sort.key)
+                .putString("privacy_$id", privacy.key)
+                .apply()
+            render(context, AppWidgetManager.getInstance(context), id)
+            schedule(context)
+        }
+
+        fun selectUser(context: Context, id: Int, user: String) {
+            prefs(context).edit()
+                .putString("user_$id", user)
+                .putBoolean("picking_$id", false)
+                .apply()
+            render(context, AppWidgetManager.getInstance(context), id)
+            schedule(context)
+        }
+
         /** A job is allowed to use the network in the background; a plain broadcast may not be. */
-        private fun refreshNow(context: Context) {
+        internal fun refreshNow(context: Context) {
             val scheduler = context.getSystemService(JobScheduler::class.java)
             val builder = JobInfo.Builder(
                 NOW_JOB_ID, ComponentName(context, WidgetRefreshJob::class.java)
@@ -133,18 +264,6 @@ class PortfolioWidget : AppWidgetProvider() {
                 return
             }
             scheduler.schedule(normal)
-        }
-
-        /** An empty string means all users. */
-        fun selectedUser(context: Context, id: Int): String =
-            context.getSharedPreferences(WIDGET_PREFS, Context.MODE_PRIVATE)
-                .getString("user_$id", "").orEmpty()
-
-        fun selectUser(context: Context, id: Int, user: String) {
-            context.getSharedPreferences(WIDGET_PREFS, Context.MODE_PRIVATE)
-                .edit().putString("user_$id", user).putBoolean("picking_$id", false).apply()
-            render(context, AppWidgetManager.getInstance(context), id)
-            schedule(context)
         }
 
         private fun ids(context: Context): IntArray = AppWidgetManager.getInstance(context)
@@ -168,13 +287,24 @@ class PortfolioWidget : AppWidgetProvider() {
             )
         }
 
+        internal fun cancelJobIfNoWidgets(context: Context) {
+            if (ids(context).isNotEmpty()) return
+            val scheduler = context.getSystemService(JobScheduler::class.java)
+            scheduler.cancel(JOB_ID)
+            scheduler.cancel(NOW_JOB_ID)
+        }
+
         private fun render(context: Context, manager: AppWidgetManager, id: Int) {
             val user = selectedUser(context, id)
-            val rows = positions(null, user.ifEmpty { null })
+            val holder = selectedHolder(context, id)
+            val holdings = showsHoldings(context, id)
+            val hide = hideAmounts(context, id)
+            val rows = positions(holder.ifEmpty { null }, user.ifEmpty { null })
             val quotes = QuoteStore.quotes
 
             val priced = rows.filter { it.ticker in quotes }
             val value = priced.sumOf { it.quantity * quotes.getValue(it.ticker).price }
+            val invested = priced.sumOf { it.invested }
             var day = 0.0
             var previousValue = 0.0
             priced.forEach { p ->
@@ -184,26 +314,28 @@ class PortfolioWidget : AppWidgetProvider() {
                     previousValue += p.quantity * it
                 }
             }
-            val percent = if (previousValue > 0) day / previousValue * 100 else 0.0
+            val dayPercent = WidgetMath.safePercent(day, previousValue)
+            val totalGain = value - invested
+            val totalPercent = WidgetMath.safePercent(totalGain, invested)
 
             val missing = rows.size - priced.size
             val old = priced.count { it.ticker in QuoteStore.failed }
-            val note = when {
-                rows.isEmpty() -> "No holdings"
-                missing > 0 -> "$missing stocks have no price"
-                old > 0 -> "$old old prices · ${QuoteStore.timeText()}"
-                else -> QuoteStore.timeText()
-            }
+            val status = WidgetMath.marketStatus(Market.isOpen(), QuoteStore.fetchedAt, old + missing)
+            val note = formatStatusNote(status, rows.isEmpty(), missing, old)
 
             val views = RemoteViews(context.packageName, R.layout.widget_portfolio)
-            views.setTextViewText(R.id.widget_user, (user.ifEmpty { "All users" }) + " ▾")
+            val userLabel = user.ifEmpty { holder.ifEmpty { "All users" } }
+            views.setTextViewText(R.id.widget_user, "$userLabel ▾")
+            views.setImageViewResource(R.id.widget_status_dot, statusDotDrawable(status))
+            views.setTextViewText(R.id.widget_note, note)
+
             views.setTextViewText(
                 R.id.widget_value,
-                if (priced.isEmpty()) "—" else "₹${whole(value)}"
-            )
-            views.setTextViewText(
-                R.id.widget_change,
-                if (previousValue > 0) "${signedRupees(day)} (${signed(percent)}%)" else "—"
+                when {
+                    priced.isEmpty() -> "—"
+                    hide -> "₹••••"
+                    else -> "₹${whole(value)}"
+                }
             )
             views.setInt(
                 R.id.widget_card,
@@ -211,36 +343,67 @@ class PortfolioWidget : AppWidgetProvider() {
                 cardFor(
                     when {
                         priced.isEmpty() -> null
-                        // Holdings: value against invested. Day change: today's move.
-                        showsHoldings(context, id) -> value - priced.sumOf { it.invested }
+                        holdings -> totalGain
                         previousValue > 0 -> day
                         else -> null
                     }
                 )
             )
-            val holdings = showsHoldings(context, id)
-            val invested = priced.sumOf { it.invested }
+
+            val showTotal = holdings && totalPercent != null
+            views.setViewVisibility(R.id.widget_total, if (showTotal) View.VISIBLE else View.GONE)
+            if (showTotal) {
+                val pnlText = if (hide) {
+                    "P&L ${signed(totalPercent!!)}%"
+                } else {
+                    "P&L ${signedRupees(totalGain)} (${signed(totalPercent!!)}%)"
+                }
+                val dayText = if (dayPercent != null) {
+                    if (hide) "Day ${signed(dayPercent)}%"
+                    else "Day ${signedRupees(day)} (${signed(dayPercent)}%)"
+                } else "—"
+                views.setTextViewText(R.id.widget_change, pnlText)
+                views.setTextColor(R.id.widget_change, widgetColorForMove(context, totalGain))
+                views.setTextViewText(R.id.widget_total, dayText)
+                views.setTextColor(R.id.widget_total, widgetColorForMove(context, dayPercent))
+            } else {
+                val dayText = if (dayPercent != null) {
+                    if (hide) "${signed(dayPercent)}%"
+                    else "${signedRupees(day)} (${signed(dayPercent)}%)"
+                } else "—"
+                views.setTextViewText(R.id.widget_change, dayText)
+                views.setTextColor(R.id.widget_change, widgetColorForMove(context, dayPercent))
+            }
+
             // Holdings view ranks by total P&L; day change view ranks by today's move.
             val moves = priced.mapNotNull { p ->
                 val q = quotes.getValue(p.ticker)
                 val base = if (holdings) p.averagePrice else q.previousClose
-                base?.let {
-                    p.ticker.substringBefore('.').removeSuffix("-SM") to (q.price - it) / it * 100
+                base?.let { b ->
+                    WidgetMath.safePercent(q.price - b, b)?.let { pct ->
+                        WidgetMath.shortTicker(p.ticker) to pct
+                    }
                 }
             }
-            // Rupee gain or loss on the holding, over the same period as the percentage.
             val amounts = priced.mapNotNull { p ->
                 val q = quotes.getValue(p.ticker)
                 val base = if (holdings) p.averagePrice else q.previousClose
-                base?.let {
-                    p.ticker.substringBefore('.').removeSuffix("-SM") to p.quantity * (q.price - it)
+                base?.let { b ->
+                    WidgetMath.shortTicker(p.ticker) to p.quantity * (q.price - b)
                 }
             }.toMap()
-            val up = moves.count { it.second > 0 }
-            val down = moves.count { it.second < 0 }
-            views.setTextViewText(R.id.widget_up, "▲ $up")
-            views.setTextViewText(R.id.widget_down, "$down ▼")
-            views.setProgressBar(R.id.widget_bar, maxOf(up + down, 1), up, false)
+
+            val breadth = WidgetMath.breadthState(
+                up = moves.count { it.second > 0 },
+                down = moves.count { it.second < 0 }
+            )
+            views.setTextViewText(R.id.widget_up, "▲ ${breadth.up}")
+            views.setTextViewText(R.id.widget_down, "${breadth.down} ▼")
+            views.setViewVisibility(R.id.widget_bar, if (breadth.hasData) View.VISIBLE else View.GONE)
+            views.setViewVisibility(R.id.widget_bar_empty, if (breadth.hasData) View.GONE else View.VISIBLE)
+            if (breadth.hasData) {
+                views.setProgressBar(R.id.widget_bar, breadth.max, breadth.progress, false)
+            }
 
             val period = if (holdings) "TOTAL" else "TODAY"
             val best = moves.maxByOrNull { it.second }
@@ -249,34 +412,28 @@ class PortfolioWidget : AppWidgetProvider() {
             views.setTextViewText(R.id.worst_label, "▼ WORST $period")
             views.setTextViewText(R.id.best_name, best?.first ?: "—")
             views.setTextViewText(R.id.best_pct, best?.let { "${signed(it.second)}%" } ?: "")
+            views.setTextColor(R.id.best_pct, widgetColorForMove(context, best?.second))
             views.setTextViewText(R.id.worst_name, worst?.first ?: "—")
             views.setTextViewText(R.id.worst_pct, worst?.let { "${signed(it.second)}%" } ?: "")
+            views.setTextColor(R.id.worst_pct, widgetColorForMove(context, worst?.second))
 
-            // Second line: the leader in rupees, which can differ from the leader in percent.
             val most = amounts.entries.maxByOrNull { it.value }
             val least = amounts.entries.minByOrNull { it.value }
-            views.setTextViewText(R.id.best_amt_name, most?.key ?: "—")
-            views.setTextViewText(R.id.best_amt, most?.let { signedRupees(it.value) } ?: "")
-            views.setTextViewText(R.id.worst_amt_name, least?.key ?: "—")
-            views.setTextViewText(R.id.worst_amt, least?.let { signedRupees(it.value) } ?: "")
-
-            val gain = value - invested
-            val showTotal = holdings && invested > 0
-            views.setViewVisibility(R.id.widget_total, if (showTotal) View.VISIBLE else View.GONE)
-            if (showTotal) {
-                views.setTextViewText(
-                    R.id.widget_total,
-                    "Day ${signedRupees(day)} (${signed(percent)}%)"
-                )
-                views.setTextViewText(
-                    R.id.widget_change,
-                    "P&L ${signedRupees(gain)} (${signed(gain / invested * 100)}%)"
-                )
+            val showAmtRow = !hide
+            views.setViewVisibility(R.id.best_amt_name, if (showAmtRow) View.VISIBLE else View.GONE)
+            views.setViewVisibility(R.id.best_amt, if (showAmtRow) View.VISIBLE else View.GONE)
+            views.setViewVisibility(R.id.worst_amt_name, if (showAmtRow) View.VISIBLE else View.GONE)
+            views.setViewVisibility(R.id.worst_amt, if (showAmtRow) View.VISIBLE else View.GONE)
+            if (showAmtRow) {
+                views.setTextViewText(R.id.best_amt_name, most?.key ?: "—")
+                views.setTextViewText(R.id.best_amt, most?.let { signedRupees(it.value) } ?: "")
+                views.setTextColor(R.id.best_amt, widgetColorForMove(context, most?.value))
+                views.setTextViewText(R.id.worst_amt_name, least?.key ?: "—")
+                views.setTextViewText(R.id.worst_amt, least?.let { signedRupees(it.value) } ?: "")
+                views.setTextColor(R.id.worst_amt, widgetColorForMove(context, least?.value))
             }
-            views.setTextViewText(
-                R.id.widget_view, if (holdings) "Holdings ⇄" else "Day change ⇄"
-            )
-            views.setTextViewText(R.id.widget_note, note)
+
+            views.setTextViewText(R.id.widget_view, if (holdings) "Holdings ⇄" else "Day ⇄")
 
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             fun action(name: String) = Intent(context, PortfolioWidget::class.java)
@@ -296,6 +453,12 @@ class PortfolioWidget : AppWidgetProvider() {
                 R.id.widget_refresh,
                 PendingIntent.getBroadcast(context, id, action(ACTION_REFRESH), flags)
             )
+            // Tapping the hero card opens the app on the Portfolio tab.
+            views.setOnClickPendingIntent(
+                R.id.widget_card,
+                openAppPendingIntent(context, requestCode = id * 10 + 1, tab = 0)
+            )
+
             if (Build.VERSION.SDK_INT >= 31) {
                 val items = RemoteViews.RemoteCollectionItems.Builder()
                     .setViewTypeCount(2)
@@ -308,9 +471,10 @@ class PortfolioWidget : AppWidgetProvider() {
                     .setData(Uri.parse("portfolioradar://list/$id"))
                 views.setRemoteAdapter(R.id.widget_list, adapter)
             }
-            // Row taps fill in the chosen user, so this one must be mutable.
+
+            // User-picker rows fill in EXTRA_PICK; stock tiles fill in EXTRA_OPEN_APP.
             val mutable = PendingIntent.FLAG_UPDATE_CURRENT or
-                    (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
+                (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
             views.setPendingIntentTemplate(
                 R.id.widget_list,
                 PendingIntent.getBroadcast(context, id, action(ACTION_PICK), mutable)
@@ -329,13 +493,14 @@ private data class Cell(
     val background: Int,
     val detail: Pair<String, String> = "" to "",
     val extra: Pair<String, String> = "" to "",
-    val pick: String? = null
+    val pick: String? = null,
+    val openApp: Boolean = false
 )
 
-private fun cardFor(change: Double?): Int = when {
-    change == null || change == 0.0 -> R.drawable.card_flat
-    change > 0 -> R.drawable.card_up
-    else -> R.drawable.card_down
+internal fun cardFor(change: Double?): Int = when (WidgetMath.signBucket(change)) {
+    1 -> R.drawable.card_up
+    -1 -> R.drawable.card_down
+    else -> R.drawable.card_flat
 }
 
 private val CARD_IDS = listOf(
@@ -366,8 +531,9 @@ private fun grid(context: Context, cells: List<Cell>): List<RemoteViews> =
                         setViewVisibility(ids[n + 1], if (text.isEmpty()) View.GONE else View.VISIBLE)
                     }
                     setInt(ids[0], "setBackgroundResource", cell.background)
-                    cell.pick?.let {
-                        setOnClickFillInIntent(ids[0], Intent().putExtra(EXTRA_PICK, it))
+                    when {
+                        cell.pick != null -> setOnClickFillInIntent(ids[0], Intent().putExtra(EXTRA_PICK, cell.pick))
+                        cell.openApp -> setOnClickFillInIntent(ids[0], Intent().putExtra(EXTRA_OPEN_APP, true))
                     }
                 }
             }
@@ -382,7 +548,7 @@ private fun userRows(context: Context, id: Int): List<RemoteViews> {
             setTextViewText(R.id.user_name, if (user == selected) "$name  ✓" else name)
             setInt(
                 R.id.user_name, "setBackgroundResource",
-                if (user == selected) R.drawable.card_up else R.drawable.widget_chip
+                if (user == selected) R.drawable.widget_chip_active else R.drawable.widget_chip
             )
             setOnClickFillInIntent(R.id.user_row, Intent().putExtra(EXTRA_PICK, user))
         }
@@ -391,42 +557,68 @@ private fun userRows(context: Context, id: Int): List<RemoteViews> {
 
 private fun stockCells(context: Context, id: Int): List<Cell> {
     val user = PortfolioWidget.selectedUser(context, id)
+    val holder = PortfolioWidget.selectedHolder(context, id)
     val holdings = PortfolioWidget.showsHoldings(context, id)
-    return positions(null, user.ifEmpty { null })
-        .sortedByDescending {
-            it.quantity * (QuoteStore.quotes[it.ticker]?.price ?: it.averagePrice)
-        }
-        .map { p ->
-            val q = QuoteStore.quotes[p.ticker]
-            val prev = q?.previousClose
-            val day = if (q != null && prev != null) q.price - prev else null
-            val name = p.ticker.substringBefore('.').removeSuffix("-SM")
-            // Holdings cards are coloured by total P&L, day change cards by the day.
-            val percent = if (day != null && prev != null) "${signed(day / prev * 100)}%" else "—"
-            val dayGain = day?.let { p.quantity * it }
-            if (holdings) {
-                val gain = q?.let { p.quantity * it.price - p.invested }
-                // Quantity in smaller type after the name, so both fit.
-                val title = SpannableString("$name ×${p.quantity}")
-                title.setSpan(RelativeSizeSpan(0.85f), name.length, title.length, 0)
-                Cell(
-                    title,
-                    q?.let { "₹${whole(p.quantity * it.price)}" } ?: "—",
-                    cardFor(gain),
-                    "P&L ${gain?.let { signedRupees(it) } ?: "—"}" to
-                            (gain?.let { "${signed(it / p.invested * 100)}%" } ?: ""),
-                    "Day ${dayGain?.let { signedRupees(it) } ?: "—"}" to percent
-                )
+    val sort = PortfolioWidget.selectedSort(context, id)
+    val hide = PortfolioWidget.hideAmounts(context, id)
+    val quotes = QuoteStore.quotes
+
+    return WidgetMath.sortPositions(
+        rows = positions(holder.ifEmpty { null }, user.ifEmpty { null }),
+        quotes = quotes,
+        holdingsMode = holdings,
+        sort = sort
+    ).map { p ->
+        val q = quotes[p.ticker]
+        val prev = q?.previousClose
+        val day = if (q != null && prev != null) q.price - prev else null
+        val dayPct = WidgetMath.dayChangePct(p, quotes)
+        val pctText = dayPct?.let { "${signed(it)}%" } ?: "—"
+        val name = WidgetMath.shortTicker(p.ticker)
+        val dayGain = day?.let { p.quantity * it }
+
+        if (holdings) {
+            val gain = q?.let { p.quantity * it.price - p.invested }
+            val gainPct = WidgetMath.totalChangePct(p, quotes)
+            val title = if (hide) {
+                name
             } else {
-                Cell(
-                    name,
-                    percent,
-                    cardFor(day),
-                    (q?.let { "₹${whole(it.price)}" } ?: "—") to
-                            (dayGain?.let { signedRupees(it) } ?: "—")
-                )
+                SpannableString("$name ×${p.quantity}").apply {
+                    setSpan(RelativeSizeSpan(0.85f), name.length, length, 0)
+                }
             }
+            Cell(
+                name = title,
+                value = when {
+                    q == null -> "—"
+                    hide -> gainPct?.let { "${signed(it)}%" } ?: "—"
+                    else -> "₹${whole(p.quantity * q.price)}"
+                },
+                background = cardFor(gain),
+                detail = if (hide) {
+                    "Day" to pctText
+                } else {
+                    ("P&L ${gain?.let { signedRupees(it) } ?: "—"}") to
+                        (gainPct?.let { "${signed(it)}%" } ?: "—")
+                },
+                extra = if (hide) {
+                    "" to ""
+                } else {
+                    ("Day ${dayGain?.let { signedRupees(it) } ?: "—"}") to pctText
+                },
+                openApp = true
+            )
+        } else {
+            Cell(
+                name = name,
+                value = pctText,
+                background = cardFor(day),
+                detail = (q?.let { "₹${whole(it.price)}" } ?: "—") to
+                    (if (hide) "" else dayGain?.let { signedRupees(it) } ?: "—"),
+                openApp = true
+            )
         }
+    }
 }
 
 private fun listRows(context: Context, id: Int): List<RemoteViews> =
@@ -445,7 +637,7 @@ class WidgetListService : RemoteViewsService() {
             private var rows = emptyList<RemoteViews>()
 
             override fun onDataSetChanged() {
-                loadData(context)
+                loadWidgetData(context)
                 rows = listRows(context, id)
             }
 
@@ -465,7 +657,7 @@ class WidgetRefreshJob : JobService() {
     private val running = mutableMapOf<Int, Job>()
 
     override fun onStartJob(params: JobParameters): Boolean {
-        loadData(this)
+        loadWidgetData(this)
         // A tap on refresh always fetches; the repeating job respects market hours.
         if (params.jobId != NOW_JOB_ID && !Market.needsFetch(QuoteStore.fetchedAt)) return false
         running[params.jobId] = CoroutineScope(Dispatchers.Main).launch {

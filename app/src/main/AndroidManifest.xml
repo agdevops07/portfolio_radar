@@ -38,7 +38,7 @@
         </activity>
         <receiver
             android:name=".PortfolioWidget"
-            android:label="Portfolio value"
+            android:label="@string/widget_portfolio_label"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />

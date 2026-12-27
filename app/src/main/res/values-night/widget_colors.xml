@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_bg_start">#F5121720</color>
+    <color name="widget_bg_end">#F50A0D12</color>
+    <color name="widget_border">#FF263042</color>
+    <color name="widget_card">#FF121720</color>
+    <color name="widget_card_border">#FF263042</color>
+    <color name="widget_card_up">#FF0E291C</color>
+    <color name="widget_card_up_border">#FF1E5D3D</color>
+    <color name="widget_card_down">#FF2D141C</color>
+    <color name="widget_card_down_border">#FF69263A</color>
+    <color name="widget_tile">#FF1A2130</color>
+    <color name="widget_tile_border">#FF263042</color>
+    <color name="widget_chip">#FF1A2130</color>
+    <color name="widget_chip_border">#FF2A3548</color>
+    <color name="widget_chip_active">#FF172844</color>
+    <color name="widget_chip_active_border">#FF60A5FA</color>
+    <color name="widget_text_primary">#FFF1F5F9</color>
+    <color name="widget_text_secondary">#FF94A3B8</color>
+    <color name="widget_accent">#FF60A5FA</color>
+    <color name="widget_positive">#FF22C55E</color>
+    <color name="widget_negative">#FFF43F5E</color>
+    <color name="widget_warning">#FFF59E0B</color>
+    <color name="widget_track_empty">#FF263042</color>
+    <color name="widget_pill_up">#FF123624</color>
+    <color name="widget_pill_down">#FF3B1723</color>
+    <color name="widget_pill_flat">#FF1A2130</color>
+    <color name="widget_pill_warn">#FF3A2910</color>
+</resources>

@@ -108,9 +108,12 @@ private enum class SortMode(val label: String) {
     WATCHLIST("Watchlist"), CHANGE("Day change"), RSI("Daily RSI"), SMA200("vs 200D")
 }
 
+private var pendingTab by mutableStateOf<Int?>(null)
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        readOpenTab(intent)
 
         HoldingsStore.load(this)
         QuoteStore.load(this)
@@ -153,6 +156,19 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        readOpenTab(intent)
+    }
+
+    private fun readOpenTab(intent: android.content.Intent?) {
+        if (intent?.hasExtra(EXTRA_OPEN_TAB) == true) {
+            pendingTab = intent.getIntExtra(EXTRA_OPEN_TAB, 0).coerceIn(0, TAB_TITLES.lastIndex)
+            intent.removeExtra(EXTRA_OPEN_TAB)
+        }
+    }
 }
 
 private val TAB_TITLES = listOf("Portfolio", "Radar", "Holdings")
@@ -160,6 +176,12 @@ private val TAB_TITLES = listOf("Portfolio", "Radar", "Holdings")
 @Composable
 private fun AppTabs(context: Context) {
     var tab by rememberSaveable { mutableStateOf(0) }
+    LaunchedEffect(pendingTab) {
+        pendingTab?.let {
+            tab = it
+            pendingTab = null
+        }
+    }
     // Keeps each tab's scroll position and filters while you switch.
     val saved = rememberSaveableStateHolder()
     val prefs = context.getSharedPreferences("theme", Context.MODE_PRIVATE)
@@ -188,6 +210,7 @@ private fun AppTabs(context: Context) {
             HeaderToggleChip(if (hideAmounts) "Show ₹" else "Hide ₹", hideAmounts) {
                 hideAmounts = !hideAmounts
                 prefs.edit().putBoolean("hide", hideAmounts).apply()
+                PortfolioWidget.updateAll(context)
             }
             HeaderToggleChip(if (darkMode) "☀ Day" else "☾ Night", false) {
                 darkMode = !darkMode
