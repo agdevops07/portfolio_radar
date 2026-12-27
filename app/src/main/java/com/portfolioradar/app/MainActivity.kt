@@ -728,13 +728,19 @@ fun StockCard(stock: StockSnapshot) {
             }
 
             if (expanded) {
+                val ticker = HoldingsStore.lots.map { it.ticker }
+                    .firstOrNull { it.removeSuffix(".NS").removeSuffix("-SM") == stock.symbol } ?: "${stock.symbol}.NS"
+                val heldQty = HoldingsStore.lots.filter { it.ticker == ticker }.sumOf { it.quantity }
                 Spacer(Modifier.height(14.dp))
                 HorizontalDivider(color = Outline.copy(alpha = 0.7f))
                 Spacer(Modifier.height(12.dp))
 
-                StockChart(stock.symbol)
-                Spacer(Modifier.height(12.dp))
-                FundamentalsCard(stock.symbol)
+                StockDetailsTabs(
+                    ticker = ticker,
+                    symbol = stock.symbol,
+                    companyName = stock.company,
+                    heldQty = heldQty
+                )
                 Spacer(Modifier.height(12.dp))
                 RangeBar("52-week range", stock.low52, stock.high52, stock.close)
                 Spacer(Modifier.height(12.dp))

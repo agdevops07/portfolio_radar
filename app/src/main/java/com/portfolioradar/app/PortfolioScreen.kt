@@ -429,14 +429,16 @@ private fun PositionCard(position: Position, quote: Quote?, pricesOnly: Boolean,
             Spacer(Modifier.height(12.dp))
             HorizontalDivider(color = Outline.copy(alpha = 0.7f))
             Spacer(Modifier.height(12.dp))
-            StockChart(symbol)
-            Spacer(Modifier.height(12.dp))
-            FundamentalsCard(symbol)
+            StockDetailsTabs(
+                ticker = position.ticker,
+                symbol = symbol,
+                heldQty = position.quantity
+            )
         }
 
         Spacer(Modifier.height(6.dp))
         Text(
-            if (expanded) "Show less ▲" else "Chart & fundamentals ▼",
+            if (expanded) "Show less ▲" else "Chart, events & news ▼",
             modifier = Modifier.fillMaxWidth(),
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             fontSize = 11.sp,

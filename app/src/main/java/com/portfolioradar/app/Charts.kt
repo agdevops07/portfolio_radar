@@ -40,13 +40,44 @@ private enum class Span(val label: String, val sessions: Int) {
     DAY("1D", 0), MONTH("1M", 22), HALF("6M", 126), YEAR("1Y", 252)
 }
 
+internal val BenchmarkColor: Color get() = if (darkMode) Color(0xFFA78BFA) else Color(0xFF7C3AED)
+
 private class ChartData(
     val values: List<Double> = emptyList(),
     val sma50: List<Double> = emptyList(),
     val sma200: List<Double> = emptyList(),
+    val overlay: List<Double> = emptyList(),
+    val overlayLabel: String = "",
     val note: String = "",
     val labels: List<String> = emptyList()
 )
+
+/** Aligns a benchmark series to `times` and scales it to start at `baseline`. */
+internal fun alignNormalizedOverlay(
+    times: List<Long>,
+    baseline: Double,
+    indexPoints: Map<Long, Double>
+): List<Double> {
+    if (times.size < 2 || !baseline.isFinite() || baseline <= 0.0 || indexPoints.isEmpty()) {
+        return emptyList()
+    }
+    val sorted = indexPoints.entries.sortedBy { it.key }
+    val firstMatch = sorted.firstOrNull { it.key <= times.first() } ?: sorted.first()
+    val startIndex = firstMatch.value
+    if (!startIndex.isFinite() || startIndex <= 0.0) return emptyList()
+
+    var i = 0
+    var current = startIndex
+    val scaled = ArrayList<Double>(times.size)
+    for (time in times) {
+        while (i < sorted.size && sorted[i].key <= time) {
+            current = sorted[i].value
+            i++
+        }
+        scaled += baseline * (current / startIndex)
+    }
+    return scaled
+}
 
 private fun label(pattern: String, millis: Long, zone: String = "Asia/Kolkata"): String =
     SimpleDateFormat(pattern, Locale.US)
@@ -98,11 +129,15 @@ private fun LineChart(data: ChartData) {
         return
     }
     var picked by remember(data) { mutableStateOf<Int?>(null) }
-    val all = data.values + (data.sma50 + data.sma200).filter { it.isFinite() }
+    val hasOverlay = data.overlay.size == data.values.size && data.overlay.firstOrNull()?.let { it.isFinite() && it > 0.0 } == true
+    val all = data.values +
+        (data.sma50 + data.sma200).filter { it.isFinite() } +
+        (if (hasOverlay) data.overlay.filter { it.isFinite() } else emptyList())
     val low = all.minOrNull()!!
     val high = all.maxOrNull()!!
     val range = if (high > low) high - low else 1.0
     val change = (data.values.last() / data.values.first() - 1) * 100
+    val overlayChange = if (hasOverlay) (data.overlay.last() / data.overlay.first() - 1) * 100 else null
     val lineColor = if (change >= 0) Positive else Negative
     val last = data.values.size - 1
     val at = picked?.coerceIn(0, last)
@@ -131,6 +166,16 @@ private fun LineChart(data: ChartData) {
                 color = lineColor,
                 style = tabular
             )
+            if (overlayChange != null) {
+                val alpha = change - overlayChange
+                Text(
+                    "${signed(alpha)}% vs ${data.overlayLabel.ifEmpty { "Index" }}",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = toneOf(alpha),
+                    style = tabular
+                )
+            }
         }
         Text("Tap or drag chart to inspect", fontSize = 11.sp, color = TextSecondary)
     } else {
@@ -141,13 +186,17 @@ private fun LineChart(data: ChartData) {
             color = TextPrimary,
             style = tabular
         )
-        val averages = listOfNotNull(
-            data.sma50.getOrNull(at)?.takeIf { it.isFinite() }?.let { "50D ₹${money(it)}" },
-            data.sma200.getOrNull(at)?.takeIf { it.isFinite() }?.let { "200D ₹${money(it)}" }
-        ).joinToString("   ")
         val move = (data.values[at] / data.values.first() - 1) * 100
+        val extras = listOfNotNull(
+            data.sma50.getOrNull(at)?.takeIf { it.isFinite() }?.let { "50D ₹${money(it)}" },
+            data.sma200.getOrNull(at)?.takeIf { it.isFinite() }?.let { "200D ₹${money(it)}" },
+            if (hasOverlay) {
+                val idxMove = (data.overlay[at] / data.overlay.first() - 1) * 100
+                "${data.overlayLabel.ifEmpty { "Index" }} ${signed(idxMove)}%"
+            } else null
+        ).joinToString("   ")
         Text(
-            "${signed(move)}% from start   $averages",
+            "${signed(move)}% from start" + if (extras.isNotEmpty()) "   $extras" else "",
             fontSize = 11.sp,
             color = TextSecondary,
             style = tabular
@@ -185,6 +234,7 @@ private fun LineChart(data: ChartData) {
         ) {
             val inset = 8.dp.toPx()
             val dash = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
+            val overlayDash = PathEffect.dashPathEffect(floatArrayOf(10f, 7f), 0f)
             fun x(i: Int) = size.width * i / last
             fun y(v: Double) =
                 inset + ((size.height - 2 * inset) * (1 - (v - low) / range)).toFloat()
@@ -218,11 +268,21 @@ private fun LineChart(data: ChartData) {
             )
             drawPath(line(data.sma200), Warning.copy(alpha = 0.85f), style = Stroke(1.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
             drawPath(line(data.sma50), Accent.copy(alpha = 0.9f), style = Stroke(1.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            if (hasOverlay) {
+                drawPath(
+                    line(data.overlay),
+                    BenchmarkColor.copy(alpha = 0.9f),
+                    style = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round, pathEffect = overlayDash)
+                )
+            }
             drawPath(line(data.values), lineColor, style = Stroke(2.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
             if (at != null) {
                 val px = x(at)
                 val py = y(data.values[at])
                 drawLine(TextSecondary.copy(alpha = 0.7f), Offset(px, 0f), Offset(px, size.height), strokeWidth = 1.dp.toPx(), pathEffect = dash)
+                if (hasOverlay && data.overlay[at].isFinite()) {
+                    drawCircle(BenchmarkColor, 3.5.dp.toPx(), Offset(px, y(data.overlay[at])))
+                }
                 drawCircle(lineColor.copy(alpha = 0.25f), 8.dp.toPx(), Offset(px, py))
                 drawCircle(CardColor, 4.5.dp.toPx(), Offset(px, py))
                 drawCircle(lineColor, 4.5.dp.toPx(), Offset(px, py), style = Stroke(2.dp.toPx()))
@@ -302,17 +362,18 @@ private fun LegendItem(text: String, color: Color) {
     }
 }
 
-/** Value of the shares held now, at past prices. Not a record of past trades. */
+/** Value of the shares held now, at past prices, with optional Nifty 50 normalized overlay. */
 @Composable
 fun PortfolioChart(rows: List<Position>) {
     var span by rememberSaveable { mutableStateOf(Span.DAY) }
+    var showNifty by rememberSaveable { mutableStateOf(true) }
     var data by remember { mutableStateOf(ChartData()) }
     val held = rows.map { it.ticker to it.quantity }.sortedBy { it.first }
 
-    LaunchedEffect(held, span) {
+    LaunchedEffect(held, span, showNifty) {
         data = ChartData()
-        val results = coroutineScope {
-            held.map { (ticker, quantity) ->
+        val (results, niftyPoints) = coroutineScope {
+            val holdingsDeferred = held.map { (ticker, quantity) ->
                 async {
                     val points = runCatching {
                         if (span == Span.DAY) {
@@ -324,7 +385,19 @@ fun PortfolioChart(rows: List<Position>) {
                     }.getOrDefault(emptyMap())
                     Triple(ticker, quantity, points.toSortedMap())
                 }
-            }.awaitAll()
+            }
+            val niftyDeferred = if (showNifty) {
+                async {
+                    runCatching {
+                        if (span == Span.DAY) {
+                            History.intraday("^NSEI").associate { it.time / 300_000 to it.price }
+                        } else {
+                            History.daily("^NSEI").bars.associate { it.day to it.close }
+                        }
+                    }.getOrDefault(emptyMap())
+                }
+            } else null
+            holdingsDeferred.awaitAll() to (niftyDeferred?.await() ?: emptyMap())
         }
         val usable = results.filter { it.third.isNotEmpty() }
         var times = usable.flatMap { it.third.keys }.distinct().sorted()
@@ -342,9 +415,17 @@ fun PortfolioChart(rows: List<Position>) {
                 values[n] += quantity * price
             }
         }
+        val valueList = values.toList()
+        val overlay = if (showNifty && valueList.size >= 2) {
+            alignNormalizedOverlay(times, valueList.first(), niftyPoints)
+        } else {
+            emptyList()
+        }
         val missing = results.filter { it.third.isEmpty() }.map { it.first }
         data = ChartData(
-            values.toList(),
+            values = valueList,
+            overlay = overlay,
+            overlayLabel = if (overlay.isNotEmpty()) "Nifty" else "",
             labels = times.map {
                 if (span == Span.DAY) {
                     label("HH:mm", it * 300_000)
@@ -369,14 +450,104 @@ fun PortfolioChart(rows: List<Position>) {
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text(
-            "Portfolio value (current quantities)",
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-            color = TextSecondary
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                "Portfolio value",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                color = TextSecondary
+            )
+            Text(
+                "vs Nifty 50",
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(if (showNifty) BenchmarkColor.copy(alpha = 0.16f) else InsetColor)
+                    .border(
+                        1.dp,
+                        if (showNifty) BenchmarkColor else Outline,
+                        RoundedCornerShape(50)
+                    )
+                    .clickable { showNifty = !showNifty }
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (showNifty) BenchmarkColor else TextSecondary
+            )
+        }
         SpanPicker(span) { span = it }
         LineChart(data)
+        if (showNifty && data.overlay.size == data.values.size && data.values.size >= 2) {
+            val portPct = (data.values.last() / data.values.first() - 1) * 100
+            val niftyPct = (data.overlay.last() / data.overlay.first() - 1) * 100
+            val lineColor = if (portPct >= 0) Positive else Negative
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                LegendItem("Portfolio (${signed(portPct)}%)", lineColor)
+                LegendItem("Nifty 50 (${signed(niftyPct)}%)", BenchmarkColor)
+            }
+        }
+    }
+}
+
+private enum class DetailTab(val label: String) {
+    CHART("Chart"),
+    RATIOS("Ratios"),
+    EVENTS("Events"),
+    NEWS("News")
+}
+
+/** Segmented detail tabs inside expanded stock cards so Events/News lazy-load on tap. */
+@Composable
+internal fun StockDetailsTabs(
+    ticker: String,
+    symbol: String,
+    companyName: String = "",
+    heldQty: Double = 0.0
+) {
+    var selected by rememberSaveable(ticker) { mutableStateOf(DetailTab.CHART) }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(InsetColor)
+                .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            DetailTab.values().forEach { tab ->
+                val active = selected == tab
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (active) CardColor else Color.Transparent)
+                        .then(
+                            if (active) Modifier.border(1.dp, Outline, RoundedCornerShape(8.dp))
+                            else Modifier
+                        )
+                        .clickable { selected = tab }
+                        .padding(vertical = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        tab.label,
+                        fontSize = 11.5.sp,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (active) Accent else TextSecondary,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+        when (selected) {
+            DetailTab.CHART -> StockChart(symbol)
+            DetailTab.RATIOS -> FundamentalsCard(symbol)
+            DetailTab.EVENTS -> EventsCard(ticker, heldQty)
+            DetailTab.NEWS -> NewsCard(symbol, companyName)
+        }
     }
 }
 
