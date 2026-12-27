@@ -22,7 +22,7 @@ object LiveRadar {
         private set
     private var loadedAt = 0L
 
-    suspend fun refresh(force: Boolean) {
+    suspend fun refresh(force: Boolean, context: android.content.Context? = null) {
         val tickers = HoldingsStore.lots.map { it.ticker }.distinct()
         val fresh = System.currentTimeMillis() - loadedAt < 15 * 60_000
         if (loading || (!force && fresh)) return
@@ -50,6 +50,11 @@ object LiveRadar {
                 stocks = loaded
                 loadedAt = System.currentTimeMillis()
                 status = "Live · " + SimpleDateFormat("d MMM, HH:mm", Locale.US).format(Date())
+                context?.let {
+                    RadarPulseCache.save(it.applicationContext, loaded)
+                    RadarPulseWidget.updateAll(it.applicationContext)
+                    SingleStockWidget.updateAll(it.applicationContext)
+                }
             }
             problem = results.filter { it.second.isFailure }.joinToString("\n") {
                 "${it.first}: ${it.second.exceptionOrNull()?.message}"

@@ -30,8 +30,8 @@ class WidgetMathTest {
 
     @Test
     fun signBucket_preservesActualMoveSignOnAllGreenOrAllRedDays() {
-        assertEquals(1, WidgetMath.signBucket(0.8))   // worst stock on all-green day is still positive
-        assertEquals(-1, WidgetMath.signBucket(-0.4)) // best stock on all-red day is still negative
+        assertEquals(1, WidgetMath.signBucket(0.8))
+        assertEquals(-1, WidgetMath.signBucket(-0.4))
         assertEquals(0, WidgetMath.signBucket(0.0))
         assertEquals(0, WidgetMath.signBucket(null))
     }
@@ -56,9 +56,9 @@ class WidgetMathTest {
 
     @Test
     fun sortPositions_autoUsesAbsDayPctInDayModeAndValueInHoldingsMode() {
-        val a = Position("AAA.NS", 10, 1000.0)   // value ~1010, day +1%
-        val b = Position("BBB.NS", 2, 200.0)     // value ~190,  day -5%
-        val c = Position("CCC.NS", 5, 500.0)     // value ~515,  day +3%
+        val a = Position("AAA.NS", 10, 1000.0)
+        val b = Position("BBB.NS", 2, 200.0)
+        val c = Position("CCC.NS", 5, 500.0)
         val quotes = mapOf(
             "AAA.NS" to Quote(101.0, 100.0),
             "BBB.NS" to Quote(95.0, 100.0),
@@ -72,5 +72,56 @@ class WidgetMathTest {
 
         val totalPctOrder = WidgetMath.sortPositions(listOf(a, b, c), quotes, holdingsMode = true, sort = WidgetSort.TOTAL_PCT)
         assertEquals(listOf("CCC.NS", "AAA.NS", "BBB.NS"), totalPctOrder.map { it.ticker })
+    }
+
+    @Test
+    fun topMovers_separatesPositiveGainersAndNegativeLosers() {
+        val rows = listOf(
+            Position("AAA.NS", 10, 1000.0), // +4%
+            Position("BBB.NS", 10, 1000.0), // +1%
+            Position("CCC.NS", 10, 1000.0), // +2%
+            Position("DDD.NS", 10, 1000.0), // +6%
+            Position("EEE.NS", 10, 1000.0)  // 0%
+        )
+        val quotes = mapOf(
+            "AAA.NS" to Quote(104.0, 100.0),
+            "BBB.NS" to Quote(101.0, 100.0),
+            "CCC.NS" to Quote(102.0, 100.0),
+            "DDD.NS" to Quote(106.0, 100.0),
+            "EEE.NS" to Quote(100.0, 100.0)
+        )
+        val (gainers, losers) = WidgetMath.topMovers(rows, quotes, totalMode = false, limit = 3)
+        assertEquals(listOf("DDD", "AAA", "CCC"), gainers.map { it.symbol })
+        assertTrue(losers.isEmpty())
+    }
+
+    @Test
+    fun radarSignalCounts_computes200dRsiAndBigMoves() {
+        fun snap(sym: String, sma200: Double, rsi: Double) = StockSnapshot(
+            symbol = sym, company = sym, close = 100.0, change = 0.0,
+            sma20Pct = 0.0, sma50Pct = 0.0, sma200Pct = sma200, stage = "",
+            rsiDaily = rsi, rsiWeekly = 50.0, macdValue = 0.0, macdSignal = 0.0,
+            adx = 20.0, atrPercent = 2.0, high52 = 120.0, low52 = 80.0,
+            volumeRatio = 1.0, relativeStrength = "", support = 90.0,
+            resistance = 110.0, emaCross = "", trend = ""
+        )
+        val counts = WidgetMath.radarSignalCounts(
+            snapshots = listOf(
+                snap("A", sma200 = 5.0, rsi = 74.0),
+                snap("B", sma200 = -3.0, rsi = 26.0),
+                snap("C", sma200 = Double.NaN, rsi = 50.0)
+            ),
+            tickers = listOf("A.NS", "B.NS", "C.NS"),
+            quotes = mapOf(
+                "A.NS" to Quote(106.0, 100.0), // +6% -> big move
+                "B.NS" to Quote(94.0, 100.0),  // -6% -> big move
+                "C.NS" to Quote(101.0, 100.0)
+            )
+        )
+        assertEquals(1, counts.above200)
+        assertEquals(2, counts.total200)
+        assertEquals(1, counts.rsiOversold)
+        assertEquals(1, counts.rsiOverbought)
+        assertEquals(2, counts.bigMoves)
     }
 }

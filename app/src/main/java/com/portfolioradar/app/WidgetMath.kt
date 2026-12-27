@@ -36,6 +36,20 @@ data class BreadthState(
     val progress: Int
 )
 
+data class MoverItem(
+    val symbol: String,
+    val percent: Double,
+    val rupeeImpact: Double
+)
+
+data class RadarSignalCounts(
+    val above200: Int,
+    val total200: Int,
+    val rsiOversold: Int,
+    val rsiOverbought: Int,
+    val bigMoves: Int
+)
+
 /** Pure widget calculation helpers (no Android framework dependencies). */
 object WidgetMath {
     private const val STALE_MS = 30 * 60_000L
@@ -121,6 +135,53 @@ object WidgetMath {
                 .thenBy { shortTicker(it.ticker) }
         )
         WidgetSort.NAME -> rows.sortedBy { shortTicker(it.ticker) }
+    }
+
+    /** Returns top positive gainers and top negative losers (never puts a green stock in losers). */
+    fun topMovers(
+        rows: List<Position>,
+        quotes: Map<String, Quote>,
+        totalMode: Boolean,
+        limit: Int = 3
+    ): Pair<List<MoverItem>, List<MoverItem>> {
+        val items = rows.mapNotNull { p ->
+            val q = quotes[p.ticker] ?: return@mapNotNull null
+            val base = if (totalMode) p.averagePrice else q.previousClose ?: return@mapNotNull null
+            val pct = safePercent(q.price - base, base) ?: return@mapNotNull null
+            val impact = p.quantity * (q.price - base)
+            MoverItem(shortTicker(p.ticker), pct, impact)
+        }
+        val gainers = items.filter { it.percent > 0.0 }
+            .sortedByDescending { it.percent }
+            .take(limit)
+        val losers = items.filter { it.percent < 0.0 }
+            .sortedBy { it.percent }
+            .take(limit)
+        return gainers to losers
+    }
+
+    fun radarSignalCounts(
+        snapshots: List<StockSnapshot>,
+        tickers: List<String>,
+        quotes: Map<String, Quote>
+    ): RadarSignalCounts {
+        val with200 = snapshots.filter { it.sma200Pct.isFinite() }
+        val above200 = with200.count { it.sma200Pct >= 0.0 }
+        val oversold = snapshots.count { it.rsiDaily.isFinite() && it.rsiDaily < 30.0 }
+        val overbought = snapshots.count { it.rsiDaily.isFinite() && it.rsiDaily > 70.0 }
+        val bigMoves = tickers.distinct().count { ticker ->
+            val q = quotes[ticker] ?: return@count false
+            val prev = q.previousClose ?: return@count false
+            val pct = safePercent(q.price - prev, prev) ?: return@count false
+            abs(pct) >= 5.0
+        }
+        return RadarSignalCounts(
+            above200 = above200,
+            total200 = with200.size,
+            rsiOversold = oversold,
+            rsiOverbought = overbought,
+            bigMoves = bigMoves
+        )
     }
 
     /** Sign bucket for move colors: 1 positive, -1 negative, 0 flat/unknown. */

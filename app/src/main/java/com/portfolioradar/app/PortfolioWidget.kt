@@ -99,6 +99,61 @@ internal fun formatStatusNote(
     else -> "Closed · ${QuoteStore.timeText()}"
 }
 
+internal fun pollWidgetRefresh(
+    provider: AppWidgetProvider,
+    context: Context,
+    layoutId: Int,
+    noteViewId: Int,
+    dotViewId: Int,
+    targetClass: Class<out AppWidgetProvider>
+) {
+    val manager = AppWidgetManager.getInstance(context)
+    val targetIds = manager.getAppWidgetIds(ComponentName(context, targetClass))
+    if (targetClass == PortfolioWidget::class.java) {
+        val edit = PortfolioWidget.prefs(context).edit()
+        targetIds.forEach { edit.putBoolean("picking_$it", false) }
+        edit.apply()
+    }
+
+    val refreshing = RemoteViews(context.packageName, layoutId)
+    refreshing.setTextViewText(noteViewId, "Refreshing…")
+    targetIds.forEach { manager.partiallyUpdateAppWidget(it, refreshing) }
+
+    loadWidgetData(context)
+    val before = QuoteStore.fetchedAt
+    PortfolioWidget.refreshNow(context)
+
+    val pending = provider.goAsync()
+    CoroutineScope(Dispatchers.Main).launch {
+        try {
+            var elapsed = 0L
+            var updated = false
+            while (elapsed < REFRESH_TIMEOUT_MS) {
+                delay(REFRESH_POLL_MS)
+                elapsed += REFRESH_POLL_MS
+                QuoteStore.load(context)
+                if (QuoteStore.fetchedAt != before) {
+                    updated = true
+                    break
+                }
+            }
+            PortfolioWidget.updateAll(context)
+            if (!updated) {
+                val late = RemoteViews(context.packageName, layoutId)
+                late.setImageViewResource(dotViewId, R.drawable.dot_stale)
+                late.setTextViewText(
+                    noteViewId,
+                    "Waiting for network · ${QuoteStore.timeText()}"
+                )
+                manager.getAppWidgetIds(ComponentName(context, targetClass))
+                    .forEach { manager.partiallyUpdateAppWidget(it, late) }
+            }
+        } finally {
+            pending.finish()
+        }
+    }
+}
+
 class PortfolioWidget : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
@@ -113,52 +168,14 @@ class PortfolioWidget : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, 0)
         when (intent.action) {
-            ACTION_REFRESH -> {
-                val manager = AppWidgetManager.getInstance(context)
-                val targetIds = manager.getAppWidgetIds(ComponentName(context, PortfolioWidget::class.java))
-                val edit = prefs(context).edit()
-                targetIds.forEach { edit.putBoolean("picking_$it", false) }
-                edit.apply()
-
-                val refreshing = RemoteViews(context.packageName, R.layout.widget_portfolio)
-                refreshing.setTextViewText(R.id.widget_note, "Refreshing…")
-                targetIds.forEach { manager.partiallyUpdateAppWidget(it, refreshing) }
-
-                loadWidgetData(context)
-                val before = QuoteStore.fetchedAt
-                refreshNow(context)
-
-                val pending = goAsync()
-                CoroutineScope(Dispatchers.Main).launch {
-                    try {
-                        var elapsed = 0L
-                        var updated = false
-                        while (elapsed < REFRESH_TIMEOUT_MS) {
-                            delay(REFRESH_POLL_MS)
-                            elapsed += REFRESH_POLL_MS
-                            QuoteStore.load(context)
-                            if (QuoteStore.fetchedAt != before) {
-                                updated = true
-                                break
-                            }
-                        }
-                        updateAll(context)
-                        if (!updated) {
-                            val late = RemoteViews(context.packageName, R.layout.widget_portfolio)
-                            late.setImageViewResource(R.id.widget_status_dot, R.drawable.dot_stale)
-                            late.setTextViewText(
-                                R.id.widget_note,
-                                "Waiting for network · ${QuoteStore.timeText()}"
-                            )
-                            manager.getAppWidgetIds(
-                                ComponentName(context, PortfolioWidget::class.java)
-                            ).forEach { manager.partiallyUpdateAppWidget(it, late) }
-                        }
-                    } finally {
-                        pending.finish()
-                    }
-                }
-            }
+            ACTION_REFRESH -> pollWidgetRefresh(
+                provider = this,
+                context = context,
+                layoutId = R.layout.widget_portfolio,
+                noteViewId = R.id.widget_note,
+                dotViewId = R.id.widget_status_dot,
+                targetClass = PortfolioWidget::class.java
+            )
             ACTION_USERS -> {
                 loadWidgetData(context)
                 prefs(context).edit()
@@ -269,9 +286,20 @@ class PortfolioWidget : AppWidgetProvider() {
         private fun ids(context: Context): IntArray = AppWidgetManager.getInstance(context)
             .getAppWidgetIds(ComponentName(context, PortfolioWidget::class.java))
 
+        private fun hasAnyWidgets(context: Context): Boolean =
+            ids(context).isNotEmpty() ||
+                CompactPortfolioWidget.ids(context).isNotEmpty() ||
+                TopMoversWidget.ids(context).isNotEmpty() ||
+                RadarPulseWidget.ids(context).isNotEmpty() ||
+                SingleStockWidget.ids(context).isNotEmpty()
+
         fun updateAll(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
             ids(context).forEach { render(context, manager, it) }
+            CompactPortfolioWidget.updateAll(context)
+            TopMoversWidget.updateAll(context)
+            RadarPulseWidget.updateAll(context)
+            SingleStockWidget.updateAll(context)
         }
 
         /** Background refresh; 15 minutes is the shortest repeat Android allows for jobs. */
@@ -288,7 +316,7 @@ class PortfolioWidget : AppWidgetProvider() {
         }
 
         internal fun cancelJobIfNoWidgets(context: Context) {
-            if (ids(context).isNotEmpty()) return
+            if (hasAnyWidgets(context)) return
             val scheduler = context.getSystemService(JobScheduler::class.java)
             scheduler.cancel(JOB_ID)
             scheduler.cancel(NOW_JOB_ID)

@@ -416,7 +416,7 @@ fun Dashboard(context: Context) {
         if (live) {
             val tapped = refreshTaps > handled
             handled = refreshTaps
-            LiveRadar.refresh(force = tapped)
+            LiveRadar.refresh(force = tapped, context = context.applicationContext)
         }
     }
 

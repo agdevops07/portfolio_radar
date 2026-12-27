@@ -62,6 +62,21 @@ class WidgetConfigActivity : ComponentActivity() {
         QuoteStore.load(this)
         val users = HoldingsStore.lots.map { it.user }.distinct()
         val holders = HoldingsStore.lots.map { it.holder }.distinct()
+        val tickers = HoldingsStore.lots.map { it.ticker }.distinct().sorted()
+        val providerClass = AppWidgetManager.getInstance(this)
+            .getAppWidgetInfo(id)?.provider?.className.orEmpty()
+
+        val isCompact = providerClass == CompactPortfolioWidget::class.java.name
+        val isMovers = providerClass == TopMoversWidget::class.java.name
+        val isSingle = providerClass == SingleStockWidget::class.java.name
+        val isPortfolio = !isCompact && !isMovers && !isSingle
+
+        val title = when {
+            isCompact -> "Compact Portfolio Strip"
+            isMovers -> "Top Movers Widget"
+            isSingle -> "Single-Stock Ticker"
+            else -> "Portfolio Widget"
+        }
 
         setContent {
             val base = if (darkMode) darkColorScheme() else lightColorScheme()
@@ -83,6 +98,13 @@ class WidgetConfigActivity : ComponentActivity() {
                     var holdings by remember { mutableStateOf(PortfolioWidget.showsHoldings(this, id)) }
                     var sort by remember { mutableStateOf(PortfolioWidget.selectedSort(this, id)) }
                     var privacy by remember { mutableStateOf(PortfolioWidget.selectedPrivacy(this, id)) }
+                    var ticker by remember {
+                        mutableStateOf(
+                            SingleStockWidget.selectedTicker(this, id)
+                                .ifEmpty { tickers.firstOrNull().orEmpty() }
+                        )
+                    }
+                    var showPnl by remember { mutableStateOf(SingleStockWidget.showsHeldPnl(this, id)) }
 
                     Column(
                         modifier = Modifier
@@ -92,46 +114,73 @@ class WidgetConfigActivity : ComponentActivity() {
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         Text(
-                            "Portfolio Widget",
+                            title,
                             fontSize = 20.sp,
                             fontWeight = FontWeight.Bold,
                             color = TextPrimary
                         )
 
-                        ConfigDropdown(
-                            label = "User filter",
-                            selectedLabel = user.ifEmpty { "All users" },
-                            options = (listOf("") + users).map { it to it.ifEmpty { "All users" } },
-                            onSelect = { user = it }
-                        )
-
-                        ConfigDropdown(
-                            label = "Holder filter",
-                            selectedLabel = holder.ifEmpty { "All holders" },
-                            options = (listOf("") + holders).map { it to it.ifEmpty { "All holders" } },
-                            onSelect = { holder = it }
-                        )
-
-                        ConfigSectionLabel("Default view mode")
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(
-                                selected = !holdings,
-                                onClick = { holdings = false },
-                                label = { Text("Day change") }
+                        if (isSingle) {
+                            ConfigDropdown(
+                                label = "Stock ticker",
+                                selectedLabel = if (ticker.isNotEmpty()) WidgetMath.shortTicker(ticker) else "No holdings",
+                                options = tickers.map { it to WidgetMath.shortTicker(it) },
+                                onSelect = { ticker = it }
                             )
-                            FilterChip(
-                                selected = holdings,
-                                onClick = { holdings = true },
-                                label = { Text("Holdings") }
+
+                            ConfigSectionLabel("Held P&L line")
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(
+                                    selected = showPnl,
+                                    onClick = { showPnl = true },
+                                    label = { Text("Show P&L") }
+                                )
+                                FilterChip(
+                                    selected = !showPnl,
+                                    onClick = { showPnl = false },
+                                    label = { Text("Price only") }
+                                )
+                            }
+                        } else {
+                            ConfigDropdown(
+                                label = "User filter",
+                                selectedLabel = user.ifEmpty { "All users" },
+                                options = (listOf("") + users).map { it to it.ifEmpty { "All users" } },
+                                onSelect = { user = it }
+                            )
+
+                            ConfigDropdown(
+                                label = "Holder filter",
+                                selectedLabel = holder.ifEmpty { "All holders" },
+                                options = (listOf("") + holders).map { it to it.ifEmpty { "All holders" } },
+                                onSelect = { holder = it }
                             )
                         }
 
-                        ConfigDropdown(
-                            label = "Sort order",
-                            selectedLabel = sort.label,
-                            options = WidgetSort.entries.map { it to it.label },
-                            onSelect = { sort = it }
-                        )
+                        if (isPortfolio || isMovers) {
+                            ConfigSectionLabel(if (isMovers) "Default period" else "Default view mode")
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(
+                                    selected = !holdings,
+                                    onClick = { holdings = false },
+                                    label = { Text(if (isMovers) "Today" else "Day change") }
+                                )
+                                FilterChip(
+                                    selected = holdings,
+                                    onClick = { holdings = true },
+                                    label = { Text(if (isMovers) "Total" else "Holdings") }
+                                )
+                            }
+                        }
+
+                        if (isPortfolio) {
+                            ConfigDropdown(
+                                label = "Sort order",
+                                selectedLabel = sort.label,
+                                options = WidgetSort.entries.map { it to it.label },
+                                onSelect = { sort = it }
+                            )
+                        }
 
                         ConfigDropdown(
                             label = "Privacy / % only",
@@ -141,7 +190,15 @@ class WidgetConfigActivity : ComponentActivity() {
                         )
 
                         Button(
-                            onClick = { done(id, user, holder, holdings, sort, privacy) },
+                            onClick = {
+                                when {
+                                    isCompact -> CompactPortfolioWidget.configure(this@WidgetConfigActivity, id, user, holder, privacy)
+                                    isMovers -> TopMoversWidget.configure(this@WidgetConfigActivity, id, user, holder, holdings, privacy)
+                                    isSingle -> SingleStockWidget.configure(this@WidgetConfigActivity, id, ticker, showPnl, privacy)
+                                    else -> PortfolioWidget.configure(this@WidgetConfigActivity, id, user, holder, holdings, sort, privacy)
+                                }
+                                finishConfigured(id)
+                            },
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text("Save widget")
@@ -152,15 +209,7 @@ class WidgetConfigActivity : ComponentActivity() {
         }
     }
 
-    private fun done(
-        id: Int,
-        user: String,
-        holder: String,
-        holdings: Boolean,
-        sort: WidgetSort,
-        privacy: WidgetPrivacy
-    ) {
-        PortfolioWidget.configure(this, id, user, holder, holdings, sort, privacy)
+    private fun finishConfigured(id: Int) {
         setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id))
         if (Market.needsFetch(QuoteStore.fetchedAt)) {
             lifecycleScope.launch {
