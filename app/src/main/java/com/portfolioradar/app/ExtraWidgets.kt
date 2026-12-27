@@ -7,8 +7,10 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.view.View
 import android.widget.RemoteViews
+import android.widget.RemoteViewsService
 import org.json.JSONObject
 
 internal const val NIFTY_TICKER = "^NSEI"
@@ -210,12 +212,90 @@ class CompactPortfolioWidget : AppWidgetProvider() {
     }
 }
 
-private val GAINER_NAME_IDS = intArrayOf(R.id.gainer_name_1, R.id.gainer_name_2, R.id.gainer_name_3)
-private val GAINER_VAL_IDS = intArrayOf(R.id.gainer_val_1, R.id.gainer_val_2, R.id.gainer_val_3)
-private val LOSER_NAME_IDS = intArrayOf(R.id.loser_name_1, R.id.loser_name_2, R.id.loser_name_3)
-private val LOSER_VAL_IDS = intArrayOf(R.id.loser_val_1, R.id.loser_val_2, R.id.loser_val_3)
+/** Builds side-by-side scrollable gainer/loser rows for TopMoversWidget. */
+private fun topMoverRows(context: Context, id: Int): Triple<List<RemoteViews>, Int, Int> {
+    val user = PortfolioWidget.selectedUser(context, id)
+    val holder = PortfolioWidget.selectedHolder(context, id)
+    val totalMode = PortfolioWidget.showsHoldings(context, id)
+    val hide = PortfolioWidget.hideAmounts(context, id)
+    val rows = positions(holder.ifEmpty { null }, user.ifEmpty { null })
+    val quotes = QuoteStore.quotes
+    val (gainers, losers) = WidgetMath.topMovers(
+        rows = rows,
+        quotes = quotes,
+        totalMode = totalMode,
+        limit = rows.size.coerceAtLeast(1)
+    )
+    val rowCount = maxOf(gainers.size, losers.size)
+    val views = (0 until rowCount).map { i ->
+        RemoteViews(context.packageName, R.layout.widget_movers_row).apply {
+            fun bindSide(
+                item: MoverItem?,
+                cellId: Int,
+                nameId: Int,
+                pctId: Int,
+                amtId: Int
+            ) {
+                if (item == null) {
+                    setViewVisibility(cellId, View.INVISIBLE)
+                    return
+                }
+                setViewVisibility(cellId, View.VISIBLE)
+                setTextViewText(nameId, item.symbol)
+                setTextViewText(pctId, "${signed(item.percent)}%")
+                setTextColor(pctId, widgetColorForMove(context, item.percent))
+                if (hide) {
+                    setViewVisibility(amtId, View.GONE)
+                } else {
+                    setViewVisibility(amtId, View.VISIBLE)
+                    setTextViewText(amtId, signedRupees(item.rupeeImpact))
+                }
+                setOnClickFillInIntent(cellId, Intent())
+            }
+            bindSide(
+                gainers.getOrNull(i),
+                R.id.mover_gainer_cell,
+                R.id.mover_gainer_name,
+                R.id.mover_gainer_pct,
+                R.id.mover_gainer_amt
+            )
+            bindSide(
+                losers.getOrNull(i),
+                R.id.mover_loser_cell,
+                R.id.mover_loser_name,
+                R.id.mover_loser_pct,
+                R.id.mover_loser_amt
+            )
+        }
+    }
+    return Triple(views, gainers.size, losers.size)
+}
 
-/** 4×2 / 3×2 Top Movers widget showing top 3 gainers and top 3 losers. */
+/** Used only below Android 12; newer versions receive rows inline via RemoteCollectionItems. */
+class TopMoversListService : RemoteViewsService() {
+    override fun onGetViewFactory(intent: Intent): RemoteViewsFactory {
+        val context = applicationContext
+        val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, 0)
+        return object : RemoteViewsFactory {
+            private var rows = emptyList<RemoteViews>()
+            override fun onDataSetChanged() {
+                HoldingsStore.load(context)
+                QuoteStore.load(context)
+                rows = topMoverRows(context, id).first
+            }
+            override fun getCount() = rows.size
+            override fun getViewAt(position: Int): RemoteViews? = rows.getOrNull(position)
+            override fun getLoadingView(): RemoteViews? = null
+            override fun getViewTypeCount() = 1
+            override fun getItemId(position: Int) = position.toLong()
+            override fun hasStableIds() = false
+            override fun onCreate() {}
+            override fun onDestroy() {}
+        }
+    }
+}
+
+/** 4×3 (resizable to 2 rows) scrollable Top Movers widget showing all gainers and losers. */
 class TopMoversWidget : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
@@ -285,7 +365,6 @@ class TopMoversWidget : AppWidgetProvider() {
             val user = PortfolioWidget.selectedUser(context, id)
             val holder = PortfolioWidget.selectedHolder(context, id)
             val totalMode = PortfolioWidget.showsHoldings(context, id)
-            val hide = PortfolioWidget.hideAmounts(context, id)
             val rows = positions(holder.ifEmpty { null }, user.ifEmpty { null })
             val quotes = QuoteStore.quotes
 
@@ -295,41 +374,14 @@ class TopMoversWidget : AppWidgetProvider() {
                 fetchedAt = QuoteStore.fetchedAt,
                 failedCount = (rows.size - priced.size) + priced.count { it.ticker in QuoteStore.failed }
             )
-            val (gainers, losers) = WidgetMath.topMovers(rows, quotes, totalMode = totalMode, limit = 3)
+            val (itemViews, gainerCount, loserCount) = topMoverRows(context, id)
 
             val views = RemoteViews(context.packageName, R.layout.widget_top_movers)
             views.setImageViewResource(R.id.movers_dot, statusDotDrawable(status))
-            val label = user.ifEmpty { holder.ifEmpty { "Top Movers" } }
-            views.setTextViewText(R.id.movers_title, label)
+            views.setTextViewText(R.id.movers_title, user.ifEmpty { holder.ifEmpty { "Top Movers" } })
             views.setTextViewText(R.id.movers_toggle, if (totalMode) "Total ⇄" else "Today ⇄")
-
-            fun bindColumn(
-                items: List<MoverItem>,
-                nameIds: IntArray,
-                valIds: IntArray,
-                emptyId: Int
-            ) {
-                views.setViewVisibility(emptyId, if (items.isEmpty()) View.VISIBLE else View.GONE)
-                for (i in 0 until 3) {
-                    val item = items.getOrNull(i)
-                    val vis = if (item == null) View.GONE else View.VISIBLE
-                    views.setViewVisibility(nameIds[i], vis)
-                    views.setViewVisibility(valIds[i], vis)
-                    if (item != null) {
-                        views.setTextViewText(nameIds[i], item.symbol)
-                        val metric = if (hide) {
-                            "${signed(item.percent)}%"
-                        } else {
-                            "${signed(item.percent)}% (${signedRupees(item.rupeeImpact)})"
-                        }
-                        views.setTextViewText(valIds[i], metric)
-                        views.setTextColor(valIds[i], widgetColorForMove(context, item.percent))
-                    }
-                }
-            }
-
-            bindColumn(gainers, GAINER_NAME_IDS, GAINER_VAL_IDS, R.id.gainers_empty)
-            bindColumn(losers, LOSER_NAME_IDS, LOSER_VAL_IDS, R.id.losers_empty)
+            views.setTextViewText(R.id.movers_gainers_header, "▲ GAINERS ($gainerCount)")
+            views.setTextViewText(R.id.movers_losers_header, "▼ LOSERS ($loserCount)")
 
             views.setOnClickPendingIntent(
                 R.id.movers_toggle,
@@ -339,11 +391,34 @@ class TopMoversWidget : AppWidgetProvider() {
                 R.id.movers_refresh,
                 broadcastIntent(context, TopMoversWidget::class.java, ACTION_MOVERS_REFRESH, id)
             )
-            views.setOnClickPendingIntent(
-                R.id.movers_body,
-                openAppPendingIntent(context, requestCode = id * 10 + 4, tab = 0)
+
+            if (Build.VERSION.SDK_INT >= 31) {
+                val items = RemoteViews.RemoteCollectionItems.Builder()
+                    .setViewTypeCount(1)
+                    .setHasStableIds(false)
+                itemViews.forEachIndexed { i, row -> items.addItem(i.toLong(), row) }
+                views.setRemoteAdapter(R.id.movers_list, items.build())
+            } else {
+                val adapter = Intent(context, TopMoversListService::class.java)
+                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                    .setData(Uri.parse("portfolioradar://movers/$id"))
+                views.setRemoteAdapter(R.id.movers_list, adapter)
+            }
+            val openApp = Intent(context, MainActivity::class.java)
+                .putExtra(EXTRA_OPEN_TAB, 0)
+                .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                .setData(Uri.parse("portfolioradar://movers_open/$id"))
+            val mutable = PendingIntent.FLAG_UPDATE_CURRENT or
+                (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
+            views.setPendingIntentTemplate(
+                R.id.movers_list,
+                PendingIntent.getActivity(context, id * 10 + 4, openApp, mutable)
             )
+
             manager.updateAppWidget(id, views)
+            if (Build.VERSION.SDK_INT < 31) {
+                manager.notifyAppWidgetViewDataChanged(id, R.id.movers_list)
+            }
         }
     }
 }

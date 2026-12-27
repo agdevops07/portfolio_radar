@@ -7,6 +7,7 @@
     android:orientation="vertical"
     android:padding="10dp">
 
+    <!-- Header -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -65,128 +66,51 @@
             android:textStyle="bold" />
     </LinearLayout>
 
+    <!-- Column headers with live counts -->
     <LinearLayout
-        android:id="@+id/movers_body"
+        android:id="@+id/movers_col_headers"
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_marginTop="8dp"
-        android:layout_weight="1"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="7dp"
+        android:layout_marginBottom="4dp"
         android:orientation="horizontal">
 
-        <!-- Top 3 Gainers -->
-        <LinearLayout
+        <TextView
+            android:id="@+id/movers_gainers_header"
             android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_marginEnd="4dp"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="3dp"
             android:layout_weight="1"
-            android:background="@drawable/tile"
-            android:orientation="vertical"
-            android:padding="7dp">
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:paddingStart="4dp"
+            android:text="▲ GAINERS"
+            android:textColor="@color/widget_positive"
+            android:textSize="10sp"
+            android:textStyle="bold" />
 
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:includeFontPadding="false"
-                android:maxLines="1"
-                android:text="▲ GAINERS"
-                android:textColor="@color/widget_positive"
-                android:textSize="10sp"
-                android:textStyle="bold" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="5dp"
-                android:orientation="horizontal">
-                <TextView android:id="@+id/gainer_name_1" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:ellipsize="end" android:includeFontPadding="false" android:maxLines="1" android:textColor="@color/widget_text_primary" android:textSize="11sp" android:textStyle="bold" />
-                <TextView android:id="@+id/gainer_val_1" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:maxLines="1" android:paddingStart="4dp" android:textColor="@color/widget_positive" android:textSize="11sp" android:textStyle="bold" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:orientation="horizontal">
-                <TextView android:id="@+id/gainer_name_2" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:ellipsize="end" android:includeFontPadding="false" android:maxLines="1" android:textColor="@color/widget_text_primary" android:textSize="11sp" android:textStyle="bold" />
-                <TextView android:id="@+id/gainer_val_2" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:maxLines="1" android:paddingStart="4dp" android:textColor="@color/widget_positive" android:textSize="11sp" android:textStyle="bold" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:orientation="horizontal">
-                <TextView android:id="@+id/gainer_name_3" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:ellipsize="end" android:includeFontPadding="false" android:maxLines="1" android:textColor="@color/widget_text_primary" android:textSize="11sp" android:textStyle="bold" />
-                <TextView android:id="@+id/gainer_val_3" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:maxLines="1" android:paddingStart="4dp" android:textColor="@color/widget_positive" android:textSize="11sp" android:textStyle="bold" />
-            </LinearLayout>
-
-            <TextView
-                android:id="@+id/gainers_empty"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:text="No gainers"
-                android:textColor="@color/widget_text_secondary"
-                android:textSize="10sp"
-                android:visibility="gone" />
-        </LinearLayout>
-
-        <!-- Top 3 Losers -->
-        <LinearLayout
+        <TextView
+            android:id="@+id/movers_losers_header"
             android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_marginStart="4dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="3dp"
             android:layout_weight="1"
-            android:background="@drawable/tile"
-            android:orientation="vertical"
-            android:padding="7dp">
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:includeFontPadding="false"
-                android:maxLines="1"
-                android:text="▼ LOSERS"
-                android:textColor="@color/widget_negative"
-                android:textSize="10sp"
-                android:textStyle="bold" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="5dp"
-                android:orientation="horizontal">
-                <TextView android:id="@+id/loser_name_1" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:ellipsize="end" android:includeFontPadding="false" android:maxLines="1" android:textColor="@color/widget_text_primary" android:textSize="11sp" android:textStyle="bold" />
-                <TextView android:id="@+id/loser_val_1" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:maxLines="1" android:paddingStart="4dp" android:textColor="@color/widget_negative" android:textSize="11sp" android:textStyle="bold" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:orientation="horizontal">
-                <TextView android:id="@+id/loser_name_2" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:ellipsize="end" android:includeFontPadding="false" android:maxLines="1" android:textColor="@color/widget_text_primary" android:textSize="11sp" android:textStyle="bold" />
-                <TextView android:id="@+id/loser_val_2" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:maxLines="1" android:paddingStart="4dp" android:textColor="@color/widget_negative" android:textSize="11sp" android:textStyle="bold" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:orientation="horizontal">
-                <TextView android:id="@+id/loser_name_3" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:ellipsize="end" android:includeFontPadding="false" android:maxLines="1" android:textColor="@color/widget_text_primary" android:textSize="11sp" android:textStyle="bold" />
-                <TextView android:id="@+id/loser_val_3" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:maxLines="1" android:paddingStart="4dp" android:textColor="@color/widget_negative" android:textSize="11sp" android:textStyle="bold" />
-            </LinearLayout>
-
-            <TextView
-                android:id="@+id/losers_empty"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:text="No losers"
-                android:textColor="@color/widget_text_secondary"
-                android:textSize="10sp"
-                android:visibility="gone" />
-        </LinearLayout>
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:paddingStart="4dp"
+            android:text="▼ LOSERS"
+            android:textColor="@color/widget_negative"
+            android:textSize="10sp"
+            android:textStyle="bold" />
     </LinearLayout>
+
+    <!-- Scrollable list showing all gainers & losers -->
+    <ListView
+        android:id="@+id/movers_list"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:divider="@null"
+        android:dividerHeight="0dp"
+        android:scrollbars="none" />
 </LinearLayout>
