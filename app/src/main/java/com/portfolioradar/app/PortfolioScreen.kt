@@ -115,6 +115,7 @@ fun PortfolioScreen() {
 
         if (!pricesOnly && rows.isNotEmpty()) {
             item { Totals(rows, quotes) }
+            item { PortfolioChart(rows) }
         }
 
         if (rows.isEmpty()) {

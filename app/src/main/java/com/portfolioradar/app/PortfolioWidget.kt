@@ -11,6 +11,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.text.SpannableString
+import android.text.style.RelativeSizeSpan
 import android.view.View
 import android.os.Build
 import android.widget.RemoteViewsService
@@ -108,10 +110,6 @@ class PortfolioWidget : AppWidgetProvider() {
         edit.apply()
     }
 
-    override fun onDisabled(context: Context) {
-        context.getSystemService(JobScheduler::class.java).cancel(JOB_ID)
-    }
-
     companion object {
         fun prefs(context: Context) =
             context.getSharedPreferences(WIDGET_PREFS, Context.MODE_PRIVATE)
@@ -160,7 +158,7 @@ class PortfolioWidget : AppWidgetProvider() {
         /** Background refresh; 15 minutes is the shortest repeat Android allows for jobs. */
         fun schedule(context: Context) {
             val scheduler = context.getSystemService(JobScheduler::class.java)
-            if (ids(context).isEmpty() || scheduler.allPendingJobs.any { it.id == JOB_ID }) return
+            if (scheduler.allPendingJobs.any { it.id == JOB_ID }) return
             scheduler.schedule(
                 JobInfo.Builder(JOB_ID, ComponentName(context, WidgetRefreshJob::class.java))
                     .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
@@ -326,7 +324,7 @@ class PortfolioWidget : AppWidgetProvider() {
 }
 
 private data class Cell(
-    val name: String,
+    val name: CharSequence,
     val value: String,
     val background: Int,
     val detail: Pair<String, String> = "" to "",
@@ -408,8 +406,11 @@ private fun stockCells(context: Context, id: Int): List<Cell> {
             val dayGain = day?.let { p.quantity * it }
             if (holdings) {
                 val gain = q?.let { p.quantity * it.price - p.invested }
+                // Quantity in smaller type after the name, so both fit.
+                val title = SpannableString("$name ×${p.quantity}")
+                title.setSpan(RelativeSizeSpan(0.85f), name.length, title.length, 0)
                 Cell(
-                    name,
+                    title,
                     q?.let { "₹${whole(p.quantity * it.price)}" } ?: "—",
                     cardFor(gain),
                     "P&L ${gain?.let { signedRupees(it) } ?: "—"}" to

@@ -25,6 +25,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.core.view.WindowCompat
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -39,16 +41,19 @@ import java.util.Locale
 private const val PREFS_NAME = "portfolio_radar"
 private const val SNAPSHOT_KEY = "imported_snapshot"
 
-internal val Background = Color(0xFF0B1020)
-internal val CardColor = Color(0xFF161E38)
-internal val InsetColor = Color(0xFF222C4E)
-internal val Outline = Color(0xFF33406B)
-internal val Accent = Color(0xFF8AA8FF)
-internal val Positive = Color(0xFF34D399)
-internal val Negative = Color(0xFFFB7185)
-internal val Warning = Color(0xFFFBBF24)
-internal val TextPrimary = Color(0xFFF5F7FF)
-internal val TextSecondary = Color(0xFFAAB6DA)
+// Compose redraws anything that reads these colours when darkMode changes.
+internal var darkMode by mutableStateOf(true)
+
+internal val Background: Color get() = if (darkMode) Color(0xFF000000) else Color(0xFFF4F5F7)
+internal val CardColor: Color get() = if (darkMode) Color(0xFF141416) else Color(0xFFFFFFFF)
+internal val InsetColor: Color get() = if (darkMode) Color(0xFF202024) else Color(0xFFECEEF2)
+internal val Outline: Color get() = if (darkMode) Color(0xFF2E2E34) else Color(0xFFDCDFE5)
+internal val Accent: Color get() = if (darkMode) Color(0xFF7AA2FF) else Color(0xFF2F5BEA)
+internal val Positive: Color get() = if (darkMode) Color(0xFF34D399) else Color(0xFF0A7D4B)
+internal val Negative: Color get() = if (darkMode) Color(0xFFFB7185) else Color(0xFFC62F3E)
+internal val Warning: Color get() = if (darkMode) Color(0xFFFBBF24) else Color(0xFF915B00)
+internal val TextPrimary: Color get() = if (darkMode) Color(0xFFF5F5F7) else Color(0xFF121317)
+internal val TextSecondary: Color get() = if (darkMode) Color(0xFFA1A1AA) else Color(0xFF575D69)
 
 private val stockOrder = listOf(
     "FIEMIND", "HALDYNGL", "INFOBEAN", "JASH", "RACLGEAR",
@@ -102,14 +107,35 @@ class MainActivity : ComponentActivity() {
         HoldingsStore.load(this)
         QuoteStore.load(this)
         PortfolioWidget.schedule(this)
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
+        }
         lifecycleScope.launch { HoldingsStore.sync(applicationContext) }
 
+        val themePrefs = getSharedPreferences("theme", Context.MODE_PRIVATE)
+        darkMode = themePrefs.getBoolean("dark", true)
+
         setContent {
+            SideEffect {
+                window.statusBarColor = Background.toArgb()
+                window.navigationBarColor = Background.toArgb()
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !darkMode
+                    isAppearanceLightNavigationBars = !darkMode
+                }
+            }
+            val base = if (darkMode) darkColorScheme() else lightColorScheme()
             MaterialTheme(
-                colorScheme = darkColorScheme(
+                colorScheme = base.copy(
+                    primary = Accent,
+                    onPrimary = if (darkMode) Color.Black else Color.White,
                     background = Background,
+                    onBackground = TextPrimary,
                     surface = CardColor,
-                    primary = Accent
+                    onSurface = TextPrimary,
+                    onSurfaceVariant = TextSecondary,
+                    surfaceContainerHigh = CardColor,
+                    outline = Outline
                 )
             ) {
                 Surface(modifier = Modifier.fillMaxSize(), color = Background) {
@@ -125,19 +151,32 @@ private fun AppTabs(context: Context) {
     var tab by rememberSaveable { mutableStateOf(0) }
 
     Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
-        TabRow(selectedTabIndex = tab, containerColor = Background) {
-            listOf("Portfolio", "Holdings", "Radar").forEachIndexed { index, title ->
-                Tab(
-                    selected = tab == index,
-                    onClick = { tab = index },
-                    text = { Text(title) }
-                )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TabRow(
+                selectedTabIndex = tab,
+                modifier = Modifier.weight(1f),
+                containerColor = Background
+            ) {
+                listOf("Portfolio", "Radar", "Holdings").forEachIndexed { index, title ->
+                    Tab(
+                        selected = tab == index,
+                        onClick = { tab = index },
+                        text = { Text(title) }
+                    )
+                }
+            }
+            TextButton(onClick = {
+                darkMode = !darkMode
+                context.getSharedPreferences("theme", Context.MODE_PRIVATE)
+                    .edit().putBoolean("dark", darkMode).apply()
+            }) {
+                Text(if (darkMode) "☀ Day" else "☾ Night")
             }
         }
         when (tab) {
             0 -> PortfolioScreen()
-            1 -> HoldingsScreen()
-            else -> Dashboard(context)
+            1 -> Dashboard(context)
+            else -> HoldingsScreen()
         }
     }
 }
@@ -292,9 +331,22 @@ private fun loadSavedSnapshot(context: Context): Pair<String, List<StockSnapshot
 @Composable
 fun Dashboard(context: Context) {
     val saved = remember { loadSavedSnapshot(context) }
-    var stocks by remember { mutableStateOf(saved?.second ?: defaultStocks()) }
+    var imported by remember { mutableStateOf(saved?.second ?: defaultStocks()) }
     var asOf by remember { mutableStateOf(saved?.first ?: "2026-12-24") }
-    var paused by rememberSaveable { mutableStateOf(false) }
+    var live by rememberSaveable { mutableStateOf(true) }
+    var refreshTaps by remember { mutableStateOf(0) }
+    val stocks = if (live) LiveRadar.stocks else imported
+    val tickers = HoldingsStore.lots.map { it.ticker }.distinct()
+    var handled by remember { mutableStateOf(0) }
+
+    LaunchedEffect(live, refreshTaps, tickers) {
+        if (live) {
+            val tapped = refreshTaps > handled
+            handled = refreshTaps
+            LiveRadar.refresh(force = tapped)
+        }
+    }
+
     var filter by rememberSaveable { mutableStateOf(StageFilter.ALL) }
     var sort by rememberSaveable { mutableStateOf(SortMode.WATCHLIST) }
     var showImport by remember { mutableStateOf(false) }
@@ -306,7 +358,9 @@ fun Dashboard(context: Context) {
             SortMode.WATCHLIST -> filtered
             SortMode.CHANGE -> filtered.sortedByDescending { it.change }
             SortMode.RSI -> filtered.sortedByDescending { it.rsiDaily }
-            SortMode.SMA200 -> filtered.sortedByDescending { it.sma200Pct }
+            SortMode.SMA200 -> filtered.sortedByDescending {
+                if (it.sma200Pct.isNaN()) -Double.MAX_VALUE else it.sma200Pct
+            }
         }
     }
 
@@ -320,20 +374,31 @@ fun Dashboard(context: Context) {
     ) {
         item {
             Header(
-                asOf = asOf,
-                paused = paused,
+                subtitle = if (live) LiveRadar.status else "Imported snapshot $asOf",
+                refreshLabel = when {
+                    !live -> null
+                    LiveRadar.loading -> "Loading…"
+                    else -> "Refresh"
+                },
+                onRefresh = { if (!LiveRadar.loading) refreshTaps++ },
                 onImport = {
                     importSuccess = ""
                     showImport = true
-                },
-                onTogglePause = { paused = !paused }
+                }
             )
         }
 
-        if (paused) {
-            item { Banner("Updates paused", Warning) }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Pill("Live", live, Modifier.weight(1f)) { live = true }
+                Pill("Imported", !live, Modifier.weight(1f)) { live = false }
+            }
         }
-        if (importSuccess.isNotBlank()) {
+
+        if (live && LiveRadar.problem.isNotBlank()) {
+            item { Banner("Couldn't load:\n${LiveRadar.problem}", Warning) }
+        }
+        if (!live && importSuccess.isNotBlank()) {
             item { Banner(importSuccess, Accent) }
         }
 
@@ -393,7 +458,8 @@ fun Dashboard(context: Context) {
             onImport = { text ->
                 val result = parseSnapshot(text)
                 saveSnapshot(context, JSONObject(text).toString())
-                stocks = result.second
+                imported = result.second
+                live = false
                 asOf = result.first
                 importSuccess = "Imported 10 stocks successfully."
                 showImport = false
@@ -404,10 +470,10 @@ fun Dashboard(context: Context) {
 
 @Composable
 private fun Header(
-    asOf: String,
-    paused: Boolean,
-    onImport: () -> Unit,
-    onTogglePause: () -> Unit
+    subtitle: String,
+    refreshLabel: String?,
+    onRefresh: () -> Unit,
+    onImport: () -> Unit
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -416,19 +482,16 @@ private fun Header(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 "PortfolioRadar",
-                fontSize = 24.sp,
+                fontSize = 22.sp,
                 fontWeight = FontWeight.Bold,
                 color = TextPrimary
             )
-            Text("Snapshot $asOf", fontSize = 12.sp, color = TextSecondary)
+            Text(subtitle, fontSize = 12.sp, color = TextSecondary)
         }
-        TextButton(onClick = onTogglePause) {
-            Text(if (paused) "Resume" else "Pause")
+        if (refreshLabel != null) {
+            TextButton(onClick = onRefresh) { Text(refreshLabel) }
         }
-        Button(
-            onClick = onImport,
-            contentPadding = PaddingValues(horizontal = 16.dp)
-        ) {
+        Button(onClick = onImport, contentPadding = PaddingValues(horizontal = 16.dp)) {
             Text("Import")
         }
     }
@@ -579,6 +642,10 @@ fun StockCard(stock: StockSnapshot) {
                 HorizontalDivider(color = Outline)
                 Spacer(Modifier.height(12.dp))
 
+                StockChart(stock.symbol)
+                Spacer(Modifier.height(12.dp))
+                FundamentalsCard(stock.symbol)
+                Spacer(Modifier.height(12.dp))
                 RangeBar("52-week range", stock.low52, stock.high52, stock.close)
                 Spacer(Modifier.height(12.dp))
                 RangeBar("Support to resistance", stock.support, stock.resistance, stock.close)
@@ -642,7 +709,7 @@ private fun SmaBox(label: String, value: Double, modifier: Modifier = Modifier) 
 @Composable
 private fun RangeBar(title: String, low: Double, high: Double, current: Double) {
     // The marker stays at an end if the price is outside the range.
-    val fraction = if (high > low) {
+    val fraction = if (high > low && current.isFinite()) {
         ((current - low) / (high - low)).toFloat().coerceIn(0f, 1f)
     } else {
         0.5f
@@ -760,6 +827,7 @@ private fun stageColor(stock: StockSnapshot): Color = when {
 
 /** Indian digit grouping: 12,34,567.89 */
 fun money(value: Double): String {
+    if (!value.isFinite()) return "—"
     val plain = String.format(Locale.US, "%.2f", kotlin.math.abs(value))
     val whole = plain.substringBefore('.')
     val grouped = if (whole.length <= 3) {

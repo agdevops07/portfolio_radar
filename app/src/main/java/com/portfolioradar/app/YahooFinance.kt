@@ -39,12 +39,13 @@ object YahooFinance {
 
     private suspend fun fetch(ticker: String): Result<Quote> = withContext(Dispatchers.IO) {
         var result: Result<Quote> = Result.failure(IllegalStateException("Not tried"))
-        for (host in hosts) {
+        // If the NSE symbol fails, try the same symbol on BSE.
+        for (symbol in listOfNotNull(ticker, History.bseTwin(ticker))) for (host in hosts) {
+            if (result.isSuccess) break
             val bust = System.currentTimeMillis() / BUST_MS
             result = runCatching {
-                request("https://$host/v8/finance/chart/${URLEncoder.encode(ticker, "UTF-8")}?interval=2m&range=1d&_=$bust")
+                request("https://$host/v8/finance/chart/${URLEncoder.encode(symbol, "UTF-8")}?interval=2m&range=1d&_=$bust")
             }
-            if (result.isSuccess) break
         }
         result
     }
@@ -58,7 +59,7 @@ object YahooFinance {
         connection.setRequestProperty(
             "User-Agent",
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
-                "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+                    "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
         )
         try {
             val code = connection.responseCode

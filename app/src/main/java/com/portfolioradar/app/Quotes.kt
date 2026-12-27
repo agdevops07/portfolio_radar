@@ -75,5 +75,7 @@ object Refresher {
         val tickers = HoldingsStore.lots.map { it.ticker }.distinct()
         QuoteStore.update(context, tickers, YahooFinance.fetchAll(tickers))
         PortfolioWidget.updateAll(context)
+        // An alert problem must never break a price refresh.
+        runCatching { Alerts.check(context) }
     }
 }
