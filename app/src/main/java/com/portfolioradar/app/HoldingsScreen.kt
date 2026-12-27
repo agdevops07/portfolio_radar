@@ -22,6 +22,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import kotlinx.coroutines.launch
 
 /** index is null when adding a new lot. */
 private data class Editing(val index: Int?, val lot: Lot?)
@@ -34,6 +36,11 @@ fun HoldingsScreen() {
     var deleting by remember { mutableStateOf<Int?>(null) }
     var uploaded by remember { mutableStateOf<List<Lot>?>(null) }
     var message by remember { mutableStateOf("") }
+
+    val scope = rememberCoroutineScope()
+    var askToken by remember { mutableStateOf(false) }
+    var confirmPush by remember { mutableStateOf(false) }
+    var confirmDiscard by remember { mutableStateOf(false) }
 
     fun save(updated: List<Lot>, done: String) {
         message = try {
@@ -98,6 +105,27 @@ fun HoldingsScreen() {
             }
         }
 
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = {
+                        if (HoldingsStore.hasToken(context)) confirmPush = true else askToken = true
+                    },
+                    enabled = HoldingsStore.pending && !HoldingsStore.busy,
+                    modifier = Modifier.weight(1f)
+                ) { Text(if (HoldingsStore.busy) "Updating…" else "Update GitHub", maxLines = 1) }
+                TextButton(
+                    onClick = { confirmDiscard = true },
+                    enabled = HoldingsStore.pending && !HoldingsStore.busy
+                ) { Text("Discard") }
+                TextButton(onClick = { askToken = true }) { Text("Token") }
+            }
+        }
+
+        if (HoldingsStore.pending) {
+            item { Text("Saved on this phone, not yet on GitHub.", fontSize = 12.sp, color = Warning) }
+        }
+
         val notice = message.ifBlank { HoldingsStore.loadError.orEmpty() }
         if (notice.isNotBlank()) {
             item { Text(notice, fontSize = 12.sp, color = Warning) }
@@ -140,6 +168,67 @@ fun HoldingsScreen() {
                 TextButton(onClick = { deleting = index }) { Text("Delete", color = Negative) }
             }
         }
+    }
+
+    if (askToken) {
+        var token by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { askToken = false },
+            title = { Text("GitHub token") },
+            text = {
+                OutlinedTextField(
+                    value = token,
+                    onValueChange = { token = it },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    label = { Text("Fine-grained token") }
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = token.isNotBlank(),
+                    onClick = {
+                        HoldingsStore.setToken(context, token)
+                        message = "Token saved."
+                        askToken = false
+                    }
+                ) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { askToken = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (confirmPush) {
+        ConfirmDialog(
+            title = "Update GitHub?",
+            body = HoldingsStore.changes(context).joinToString("\n"),
+            action = "Commit",
+            onDismiss = { confirmPush = false },
+            onConfirm = {
+                confirmPush = false
+                scope.launch {
+                    message = try {
+                        HoldingsStore.push(context.applicationContext)
+                    } catch (e: Exception) {
+                        e.message ?: "Couldn't update GitHub"
+                    }
+                }
+            }
+        )
+    }
+
+    if (confirmDiscard) {
+        ConfirmDialog(
+            title = "Discard local changes?",
+            body = "Your holdings will be replaced by the copy on GitHub.",
+            action = "Discard",
+            onDismiss = { confirmDiscard = false },
+            onConfirm = {
+                confirmDiscard = false
+                message = ""
+                scope.launch { HoldingsStore.sync(context.applicationContext, discard = true) }
+            }
+        )
     }
 
     editing?.let { current ->
@@ -194,7 +283,7 @@ private fun ConfirmDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
-        text = { Text(body) },
+        text = { Text(body, Modifier.verticalScroll(rememberScrollState())) },
         confirmButton = { TextButton(onClick = onConfirm) { Text(action) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
