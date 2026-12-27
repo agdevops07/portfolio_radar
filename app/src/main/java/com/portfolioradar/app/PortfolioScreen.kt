@@ -116,6 +116,15 @@ fun PortfolioScreen() {
                     maxLines = 1,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                 )
+                Pill(if (LiveService.running) "● Live on" else "Live off", LiveService.running) {
+                    if (LiveService.running || Market.isOpen()) {
+                        LiveService.toggle(activity)
+                    } else {
+                        android.widget.Toast.makeText(
+                            activity, "Market is closed", android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
                 Text(
                     if (loading) "Refreshing…" else "↻ Refresh",
                     modifier = Modifier
@@ -336,7 +345,7 @@ private fun PositionCard(position: Position, quote: Quote?, pricesOnly: Boolean,
                 Spacer(Modifier.height(2.dp))
                 Text(
                     buildString {
-                        append("Prev ${previous?.let { "₹${whole(it)}" } ?: "—"}")
+                        append("Prev ${previous?.let { "₹${money(it)}" } ?: "—"}")
                         if (!pricesOnly) {
                             append(" · ")
                             append(if (hideAmounts) "Qty ••" else "${position.quantity} @ ₹${whole(position.averagePrice)}")
@@ -349,7 +358,7 @@ private fun PositionCard(position: Position, quote: Quote?, pricesOnly: Boolean,
             }
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
-                    quote?.let { "₹${whole(it.price)}" } ?: "—",
+                    quote?.let { "₹${money(it.price)}" } ?: "—",
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
                     color = TextPrimary,
