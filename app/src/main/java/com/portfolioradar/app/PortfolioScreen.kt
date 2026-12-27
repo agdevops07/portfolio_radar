@@ -1,7 +1,9 @@
 package com.portfolioradar.app
 
 import androidx.activity.ComponentActivity
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -25,12 +27,17 @@ import kotlinx.coroutines.delay
 
 private const val REFRESH_MS = 15_000L
 
+private enum class Order(val label: String) {
+    VALUE("Value"), DAY("Day %"), TOTAL("Total %"), NAME("Name")
+}
+
 @Composable
 fun PortfolioScreen() {
     val activity = LocalContext.current as ComponentActivity
     var holder by rememberSaveable { mutableStateOf<String?>(null) }
     var user by rememberSaveable { mutableStateOf<String?>(null) }
     var pricesOnly by rememberSaveable { mutableStateOf(false) }
+    var order by rememberSaveable { mutableStateOf(Order.VALUE) }
     var refreshCount by remember { mutableStateOf(0) }
     var loading by remember { mutableStateOf(false) }
     val quotes = QuoteStore.quotes
@@ -68,7 +75,20 @@ fun PortfolioScreen() {
     }
 
     val rows = positions(activeHolder, activeUser)
-        .sortedByDescending { it.quantity * (quotes[it.ticker]?.price ?: it.averagePrice) }
+        .let { list ->
+            fun value(p: Position) = p.quantity * (quotes[p.ticker]?.price ?: p.averagePrice)
+            when (order) {
+                Order.VALUE -> list.sortedByDescending { value(it) }
+                Order.DAY -> list.sortedByDescending { p ->
+                    val q = quotes[p.ticker]
+                    val previous = q?.previousClose
+                    if (q != null && previous != null) q.price / previous else 0.0
+                }
+                Order.TOTAL -> list.sortedByDescending { value(it) / it.invested }
+                Order.NAME -> list.sortedBy { it.ticker }
+            }
+        }
+    val totalValue = rows.sumOf { it.quantity * (quotes[it.ticker]?.price ?: 0.0) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().navigationBarsPadding(),
@@ -100,63 +120,63 @@ fun PortfolioScreen() {
             }
         }
 
-        item { FilterRow("User", users, activeUser) { user = it } }
-        item { FilterRow("Holder", holders, activeHolder) { holder = it } }
         item {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                FilterLabel("View")
-                Pill("Holdings", !pricesOnly) { pricesOnly = false }
-                Pill("Prices only", pricesOnly) { pricesOnly = true }
+                DropChip(activeUser ?: "All users", activeUser != null, listOf("All users") + users) {
+                    user = if (it == 0) null else users[it - 1]
+                }
+                DropChip(activeHolder ?: "All holders", activeHolder != null, listOf("All holders") + holders) {
+                    holder = if (it == 0) null else holders[it - 1]
+                }
+                DropChip("Sort: ${order.label}", false, Order.values().map { it.label }) {
+                    order = Order.values()[it]
+                }
+                Pill("Prices only", pricesOnly) { pricesOnly = !pricesOnly }
             }
         }
 
         if (!pricesOnly && rows.isNotEmpty()) {
             item { Totals(rows, quotes) }
-            item { PortfolioChart(rows) }
+            if (!hideAmounts) item { PortfolioChart(rows) }
         }
 
         if (rows.isEmpty()) {
-            item { Text("No holdings for this combination.", color = TextSecondary) }
+            item { Text(
+                if (tickers.isEmpty()) "No holdings yet. Add them in the Holdings tab."
+                else "No holdings for this combination.",
+                color = TextSecondary
+            ) }
         }
 
         items(rows, key = { it.ticker }) { position ->
-            PositionCard(position, quotes[position.ticker], pricesOnly, position.ticker in failed)
+            val quote = quotes[position.ticker]
+            val weight = if (quote != null && totalValue > 0)
+                position.quantity * quote.price / totalValue * 100 else null
+            PositionCard(position, quote, pricesOnly, position.ticker in failed, weight)
         }
     }
 }
 
 @Composable
-private fun FilterRow(
-    label: String,
-    options: List<String>,
-    selected: String?,
-    onSelect: (String?) -> Unit
-) {
-    Row(
-        modifier = Modifier.horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        FilterLabel(label)
-        Pill("All", selected == null) { onSelect(null) }
-        options.forEach { option ->
-            Pill(option, selected == option) { onSelect(option) }
+private fun DropChip(text: String, active: Boolean, options: List<String>, onPick: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Pill("$text ▾", active) { open = true }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEachIndexed { index, option ->
+                DropdownMenuItem(
+                    text = { Text(option) },
+                    onClick = {
+                        open = false
+                        onPick(index)
+                    }
+                )
+            }
         }
     }
-}
-
-@Composable
-private fun FilterLabel(text: String) {
-    Text(
-        text,
-        modifier = Modifier.width(52.dp),
-        fontSize = 12.sp,
-        color = TextSecondary,
-        maxLines = 1
-    )
 }
 
 @Composable
@@ -180,8 +200,8 @@ private fun Totals(rows: List<Position>, quotes: Map<String, Quote>) {
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row {
-            Stat("Current value", "₹${whole(value)}", TextPrimary, Modifier.weight(1f))
-            Stat("Invested", "₹${whole(cost)}", TextPrimary, Modifier.weight(1f))
+            Stat("Current value", masked("₹${whole(value)}"), TextPrimary, Modifier.weight(1f))
+            Stat("Invested", masked("₹${whole(cost)}"), TextPrimary, Modifier.weight(1f))
         }
         Row {
             val before = priced.sumOf { p ->
@@ -191,14 +211,14 @@ private fun Totals(rows: List<Position>, quotes: Map<String, Quote>) {
             val dayPercent = if (before > 0) day / before * 100 else 0.0
             Stat(
                 "Day P&L (${signed(dayPercent)}%)",
-                signedRupees(day),
+                masked(signedRupees(day)),
                 toneOf(day),
                 Modifier.weight(1f)
             )
             val percent = if (cost > 0) gain / cost * 100 else 0.0
             Stat(
                 "Total P&L (${signed(percent)}%)",
-                signedRupees(gain),
+                masked(signedRupees(gain)),
                 toneOf(gain),
                 Modifier.weight(1f)
             )
@@ -214,7 +234,9 @@ private fun Totals(rows: List<Position>, quotes: Map<String, Quote>) {
 }
 
 @Composable
-private fun PositionCard(position: Position, quote: Quote?, pricesOnly: Boolean, stale: Boolean) {
+private fun PositionCard(position: Position, quote: Quote?, pricesOnly: Boolean, stale: Boolean, weight: Double?) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val symbol = position.ticker.removeSuffix(".NS").removeSuffix("-SM")
     val previous = quote?.previousClose
     val change = if (quote != null && previous != null) quote.price - previous else null
 
@@ -223,6 +245,8 @@ private fun PositionCard(position: Position, quote: Quote?, pricesOnly: Boolean,
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
             .background(CardColor)
+            .clickable { expanded = !expanded }
+            .animateContentSize()
             .padding(14.dp)
     ) {
         Row {
@@ -246,7 +270,8 @@ private fun PositionCard(position: Position, quote: Quote?, pricesOnly: Boolean,
                 }
                 if (!pricesOnly) {
                     Text(
-                        "${position.quantity} @ ₹${whole(position.averagePrice)}",
+                        (if (hideAmounts) "Qty ••" else "${position.quantity} @ ₹${whole(position.averagePrice)}") +
+                                (weight?.let { " · ${String.format(java.util.Locale.US, "%.1f", it)}%" } ?: ""),
                         fontSize = 12.sp,
                         color = TextSecondary
                     )
@@ -281,7 +306,7 @@ private fun PositionCard(position: Position, quote: Quote?, pricesOnly: Boolean,
                     val dayGain = change?.let { position.quantity * it }
                     Text("Day P&L", fontSize = 11.sp, color = TextSecondary)
                     Text(
-                        dayGain?.let { signedRupees(it) } ?: "—",
+                        dayGain?.let { masked(signedRupees(it)) } ?: "—",
                         fontSize = 13.sp,
                         color = dayGain?.let { toneOf(it) } ?: TextSecondary
                     )
@@ -291,13 +316,20 @@ private fun PositionCard(position: Position, quote: Quote?, pricesOnly: Boolean,
                     Text("Total P&L", fontSize = 11.sp, color = TextSecondary)
                     Text(
                         gain?.let {
-                            "${signedRupees(it)} (${signed(it / position.invested * 100)}%)"
+                            "${masked(signedRupees(it))} (${signed(it / position.invested * 100)}%)"
                         } ?: "—",
                         fontSize = 13.sp,
                         color = gain?.let { toneOf(it) } ?: TextSecondary
                     )
                 }
             }
+        }
+
+        if (expanded) {
+            Spacer(Modifier.height(12.dp))
+            StockChart(symbol)
+            Spacer(Modifier.height(12.dp))
+            FundamentalsCard(symbol)
         }
     }
 }

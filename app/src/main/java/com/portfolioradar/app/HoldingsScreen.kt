@@ -152,7 +152,7 @@ fun HoldingsScreen() {
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        "${lot.quantity} @ ₹${whole(lot.buyPrice)}",
+                        if (hideAmounts) "Qty ••" else "${lot.quantity} @ ₹${whole(lot.buyPrice)}",
                         fontSize = 13.sp,
                         color = TextPrimary
                     )

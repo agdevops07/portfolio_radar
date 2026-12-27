@@ -1,35 +1,4 @@
 package com.portfolioradar.app
 
-// Used only until you first edit or upload holdings in the app.
-// After that the app reads its own saved copy.
-const val DEFAULT_HOLDINGS_CSV = """
-ticker,quantity,weighted_avg_buy_price,buy_date,Holder,User
-VIVIANA.NS,303,480.61,01-06-2023,Holder A,User1
-VILAS-SM.NS,438,297.55,01-06-2023,Holder A,User1
-TIMETECHNO.NS,2851,201.00,01-06-2023,Holder A,User1
-SSEGL-SM.NS,400,452.41,01-06-2023,Holder A,User1
-REMSONSIND.NS,3351,111.71,01-06-2023,Holder A,User1
-RAJESH.BO,200,808.75,01-06-2023,Holder A,User1
-INFOBEAN.NS,1587,158.17,01-06-2023,Holder A,User1
-RACLGEAR.NS,149,1481.74,01-06-2023,Holder A,User1
-HALDYNGL.NS,772,139.48,01-06-2023,Holder A,User1
-JASH.NS,427,543.79,01-06-2023,Holder A,User1
-FIEMIND.NS,77,2087.62,01-06-2023,Holder A,User1
-NRBBEARING.NS,351,471.54,01-06-2023,Holder A,User1
-VIVIANA.NS,200,598.75,01-06-2023,Holder B,User2
-VILAS-SM.NS,62,398.37,01-06-2023,Holder A,User2
-TIMETECHNO.NS,960,180.15,01-06-2023,Holder B,User2
-SSEGL-SM.NS,200,332.10,01-06-2023,Holder A,User2
-REMSONSIND.NS,201,105.80,01-06-2023,Holder B,User2
-VIVIANA.NS,51,722.00,01-06-2023,Holder A,User2
-RAJESH.BO,100,1038.00,01-06-2023,Holder B,User2
-HALDYNGL.NS,133,131.82,01-06-2023,Holder A,User2
-RACLGEAR.NS,13,1710.00,01-06-2023,Holder A,User2
-VIVIANA.NS,72,532.38,01-06-2023,Holder A,User3
-SSEGL-SM.NS,200,429.83,01-06-2023,Holder A,User3
-JASH.NS,35,555.10,01-06-2023,Holder A,User3
-FIEMIND.NS,8,2076.83,01-06-2023,Holder A,User3
-TIMETECHNO.NS,233,189.38,01-06-2023,Holder A,User4
-TIMETECHNO.NS,379,206.48,01-06-2023,Holder A,User5
-VIVIANA.NS,75,800.00,01-06-2023,Holder A,User6
-"""
+// Release builds ship without personal data; holdings come from GitHub or are added in the app.
+const val DEFAULT_HOLDINGS_CSV = "ticker,quantity,weighted_avg_buy_price,buy_date,Holder,User\n"

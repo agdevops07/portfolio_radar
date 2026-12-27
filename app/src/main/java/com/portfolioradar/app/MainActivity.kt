@@ -3,6 +3,7 @@ package com.portfolioradar.app
 import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
@@ -19,6 +20,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,6 +46,10 @@ private const val SNAPSHOT_KEY = "imported_snapshot"
 
 // Compose redraws anything that reads these colours when darkMode changes.
 internal var darkMode by mutableStateOf(true)
+
+/** Privacy switch for rupee amounts inside the app. */
+internal var hideAmounts by mutableStateOf(false)
+internal fun masked(text: String): String = if (hideAmounts) "₹••••" else text
 
 internal val Background: Color get() = if (darkMode) Color(0xFF000000) else Color(0xFFF4F5F7)
 internal val CardColor: Color get() = if (darkMode) Color(0xFF141416) else Color(0xFFFFFFFF)
@@ -114,11 +121,12 @@ class MainActivity : ComponentActivity() {
 
         val themePrefs = getSharedPreferences("theme", Context.MODE_PRIVATE)
         darkMode = themePrefs.getBoolean("dark", true)
+        hideAmounts = themePrefs.getBoolean("hide", false)
 
         setContent {
             SideEffect {
                 window.statusBarColor = Background.toArgb()
-                window.navigationBarColor = Background.toArgb()
+                window.navigationBarColor = CardColor.toArgb()
                 WindowCompat.getInsetsController(window, window.decorView).apply {
                     isAppearanceLightStatusBars = !darkMode
                     isAppearanceLightNavigationBars = !darkMode
@@ -146,92 +154,85 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private val TAB_TITLES = listOf("Portfolio", "Radar", "Holdings")
+
 @Composable
 private fun AppTabs(context: Context) {
     var tab by rememberSaveable { mutableStateOf(0) }
+    // Keeps each tab's scroll position and filters while you switch.
+    val saved = rememberSaveableStateHolder()
+    val prefs = context.getSharedPreferences("theme", Context.MODE_PRIVATE)
 
-    Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TabRow(
-                selectedTabIndex = tab,
+    BackHandler(enabled = tab != 0) { tab = 0 }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().statusBarsPadding()
+                .padding(start = 16.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                TAB_TITLES[tab],
                 modifier = Modifier.weight(1f),
-                containerColor = Background
-            ) {
-                listOf("Portfolio", "Radar", "Holdings").forEachIndexed { index, title ->
-                    Tab(
-                        selected = tab == index,
-                        onClick = { tab = index },
-                        text = { Text(title) }
-                    )
-                }
-            }
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+                color = TextPrimary
+            )
+            TextButton(onClick = {
+                hideAmounts = !hideAmounts
+                prefs.edit().putBoolean("hide", hideAmounts).apply()
+            }) { Text(if (hideAmounts) "Show ₹" else "Hide ₹") }
             TextButton(onClick = {
                 darkMode = !darkMode
-                context.getSharedPreferences("theme", Context.MODE_PRIVATE)
-                    .edit().putBoolean("dark", darkMode).apply()
-            }) {
-                Text(if (darkMode) "☀ Day" else "☾ Night")
+                prefs.edit().putBoolean("dark", darkMode).apply()
+            }) { Text(if (darkMode) "☀ Day" else "☾ Night") }
+        }
+        Box(Modifier.weight(1f).consumeWindowInsets(WindowInsets.navigationBars)) {
+            saved.SaveableStateProvider(tab) {
+                when (tab) {
+                    0 -> PortfolioScreen()
+                    1 -> Dashboard(context)
+                    else -> HoldingsScreen()
+                }
             }
         }
-        when (tab) {
-            0 -> PortfolioScreen()
-            1 -> Dashboard(context)
-            else -> HoldingsScreen()
+        NavigationBar(containerColor = CardColor) {
+            TAB_TITLES.forEachIndexed { index, title ->
+                NavigationBarItem(
+                    selected = tab == index,
+                    onClick = { tab = index },
+                    icon = { TabIcon(index) },
+                    label = { Text(title) }
+                )
+            }
         }
     }
 }
 
-private fun defaultStocks(): List<StockSnapshot> = listOf(
-    StockSnapshot("FIEMIND", "Fiem Industries", 2037.60, -1.1, -1.1, 3.4, -3.8,
-        "Stage 4 – Declining", 50.0, 49.2, 11.14, 20.80, 19.5, 3.4,
-        2674.80, 1642.00, 1.64, "Underperforming 19 weeks", 2016.12, 2123.54,
-        "Death cross – 68 sessions ago", "Sideways, -1.2%/month"),
-
-    StockSnapshot("HALDYNGL", "Haldyn Glass", 171.75, 0.8, 7.2, 17.1, 38.3,
-        "Stage 2 – Advancing", 65.1, 66.7, 6.34, 5.29, 39.7, 5.3,
-        179.80, 70.40, 1.59, "Outperforming 7 weeks", 138.26, 179.80,
-        "Golden cross – 147 sessions ago", "Up, +5.6%/month"),
-
-    StockSnapshot("INFOBEAN", "InfoBeans Technologies", 142.49, -1.4, -5.2, -8.2, -9.7,
-        "Stage 4 – Declining", 36.7, 43.6, -3.23, -2.32, 23.5, 4.0,
-        257.50, 120.33, 0.19, "Underperforming 7 weeks", 120.33, 148.66,
-        "Death cross – 71 sessions ago", "Down, -2.7%/month"),
-
-    StockSnapshot("JASH", "Jash Engineering", 543.55, 1.0, 0.8, 2.6, 13.0,
-        "Stage 2 – Advancing", 52.0, 54.8, 3.24, 3.45, 22.4, 3.6,
-        619.40, 327.10, 0.35, "Outperforming 1 week", 507.19, 563.76,
-        "Golden cross – 127 sessions ago", "Up, +3.5%/month"),
-
-    StockSnapshot("RACLGEAR", "RACL Geartech", 1706.80, -0.7, -5.6, 6.3, 18.7,
-        "Stage 1 or 3 – Basing or topping", 47.3, 57.4, 33.80, 64.89, 35.2, 4.8,
-        2025.50, 921.80, 0.15, "Outperforming 9 weeks", 1590.85, 2025.50,
-        "Not confirmed", "Up, +3.7%/month"),
-
-    StockSnapshot("SSEGL", "Sathlokhar Synergys E&C Global", 324.95, 0.6, -2.2, -6.1, -8.9,
-        "Stage 4 – Declining", 41.0, 40.7, -5.03, -5.51, 13.3, 3.3,
-        479.90, 283.00, 0.19, "Underperforming 8 weeks", 323.79, 350.65,
-        "Death cross – 232 sessions ago", "Down, -1.2%/month"),
-
-    StockSnapshot("VIVIANA", "Viviana Power Tech", 731.75, 7.4, 8.1, 3.8, -2.4,
-        "Stage 4 – Declining", 59.5, 50.1, -5.02, -11.84, 12.2, 5.2,
-        1038.00, 565.00, 3.72, "Underperforming 10 weeks", 684.28, 751.25,
-        "Death cross – 43 sessions ago", "Sideways, -0.1%/month"),
-
-    StockSnapshot("NRBBEARING", "NRB Bearings", 512.95, 0.9, 2.3, 9.1, 24.4,
-        "Stage 2 – Advancing", 57.8, 61.4, 15.07, 15.66, 28.0, 4.1,
-        559.90, 212.55, 0.30, "Outperforming 3 weeks", 478.94, 553.88,
-        "Golden cross – 160 sessions ago", "Up, +6.7%/month"),
-
-    StockSnapshot("REMSONSIND", "Remsons Industries", 79.60, 0.1, -4.7, -8.8, -13.2,
-        "Stage 4 – Declining", 34.0, 40.0, -2.23, -1.95, 6.6, 4.7,
-        132.80, 75.23, 0.28, "Underperforming 10 weeks", 78.86, 87.08,
-        "Death cross – 505 sessions ago", "Down, -2.5%/month"),
-
-    StockSnapshot("TIMETECHNO", "Time Technoplast", 204.28, 3.2, 0.9, 8.8, 10.9,
-        "Stage 2 – Advancing", 57.3, 59.6, 2.30, 3.24, 12.7, 3.6,
-        218.60, 153.60, 1.63, "Outperforming 5 weeks", 195.27, 217.11,
-        "Golden cross – 16 sessions ago", "Sideways, +0.5%/month")
-)
+/** Drawn here so no icon library is needed. */
+@Composable
+private fun TabIcon(index: Int) {
+    val color = LocalContentColor.current
+    Canvas(Modifier.size(22.dp)) {
+        val w = 2.dp.toPx()
+        val line = Stroke(w)
+        when (index) {
+            0 -> {
+                drawCircle(color, size.minDimension / 2 - w, style = line)
+                drawLine(color, center, Offset(center.x, w), w)
+                drawLine(color, center, Offset(size.width - w, center.y), w)
+            }
+            1 -> {
+                drawCircle(color, size.minDimension / 2 - w, style = line)
+                drawCircle(color, size.minDimension / 5, style = line)
+                drawLine(color, center, Offset(size.width * 0.82f, size.height * 0.18f), w)
+            }
+            else -> listOf(0.25f, 0.5f, 0.75f).forEach {
+                drawLine(color, Offset(w, size.height * it), Offset(size.width - w, size.height * it), w)
+            }
+        }
+    }
+}
 
 private fun parseSnapshot(jsonText: String): Pair<String, List<StockSnapshot>> {
     val root = JSONObject(jsonText)
@@ -331,8 +332,8 @@ private fun loadSavedSnapshot(context: Context): Pair<String, List<StockSnapshot
 @Composable
 fun Dashboard(context: Context) {
     val saved = remember { loadSavedSnapshot(context) }
-    var imported by remember { mutableStateOf(saved?.second ?: defaultStocks()) }
-    var asOf by remember { mutableStateOf(saved?.first ?: "2026-12-24") }
+    var imported by remember { mutableStateOf(saved?.second ?: emptyList()) }
+    var asOf by remember { mutableStateOf(saved?.first.orEmpty()) }
     var live by rememberSaveable { mutableStateOf(true) }
     var refreshTaps by remember { mutableStateOf(0) }
     val stocks = if (live) LiveRadar.stocks else imported
@@ -374,7 +375,7 @@ fun Dashboard(context: Context) {
     ) {
         item {
             Header(
-                subtitle = if (live) LiveRadar.status else "Imported snapshot $asOf",
+                subtitle = if (live) LiveRadar.status else if (asOf.isBlank()) "Nothing imported yet" else "Imported snapshot $asOf",
                 refreshLabel = when {
                     !live -> null
                     LiveRadar.loading -> "Loading…"
@@ -402,7 +403,7 @@ fun Dashboard(context: Context) {
             item { Banner(importSuccess, Accent) }
         }
 
-        item { Summary(stocks) }
+        if (stocks.isNotEmpty()) item { Summary(stocks) }
 
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -437,7 +438,13 @@ fun Dashboard(context: Context) {
         if (visible.isEmpty()) {
             item {
                 Text(
-                    "No stocks in this group.",
+                    when {
+                        stocks.isNotEmpty() -> "No stocks in this group."
+                        !live -> "Tap Import to paste a StockScans snapshot."
+                        LiveRadar.loading -> "Loading technicals…"
+                        HoldingsStore.lots.isEmpty() -> "Add holdings to see their technicals."
+                        else -> "Nothing loaded. Check your connection and tap Refresh."
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(32.dp),
@@ -481,8 +488,8 @@ private fun Header(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                "PortfolioRadar",
-                fontSize = 22.sp,
+                "Technicals",
+                fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
                 color = TextPrimary
             )
