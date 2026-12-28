@@ -84,6 +84,20 @@ private fun label(pattern: String, millis: Long, zone: String = "Asia/Kolkata"):
         .apply { timeZone = TimeZone.getTimeZone(zone) }
         .format(Date(millis))
 
+/** The close of the session before the one containing `time`. */
+private suspend fun previousClose(ticker: String, time: Long): Double? = runCatching {
+    val day = (time + 19_800_000) / 86_400_000
+    History.daily(ticker).bars.lastOrNull { it.day < day }?.close
+}.getOrNull()
+
+/** Five-minute points for one session, starting from the previous close under key 0. */
+private suspend fun dayPoints(ticker: String): Map<Long, Double> {
+    val ticks = History.intraday(ticker)
+    val points = ticks.associate { it.time / 300_000 to it.price }.toMutableMap()
+    ticks.firstOrNull()?.let { first -> previousClose(ticker, first.time)?.let { points[0L] = it } }
+    return points
+}
+
 @Composable
 private fun SpanPicker(selected: Span, onSelect: (Span) -> Unit) {
     Row(
@@ -131,8 +145,8 @@ private fun LineChart(data: ChartData) {
     var picked by remember(data) { mutableStateOf<Int?>(null) }
     val hasOverlay = data.overlay.size == data.values.size && data.overlay.firstOrNull()?.let { it.isFinite() && it > 0.0 } == true
     val all = data.values +
-        (data.sma50 + data.sma200).filter { it.isFinite() } +
-        (if (hasOverlay) data.overlay.filter { it.isFinite() } else emptyList())
+            (data.sma50 + data.sma200).filter { it.isFinite() } +
+            (if (hasOverlay) data.overlay.filter { it.isFinite() } else emptyList())
     val low = all.minOrNull()!!
     val high = all.maxOrNull()!!
     val range = if (high > low) high - low else 1.0
@@ -177,7 +191,6 @@ private fun LineChart(data: ChartData) {
                 )
             }
         }
-        Text("Tap or drag chart to inspect", fontSize = 11.sp, color = TextSecondary)
     } else {
         Text(
             "${data.labels.getOrElse(at) { "" }}  ·  ₹${money(data.values[at])}",
@@ -205,7 +218,7 @@ private fun LineChart(data: ChartData) {
 
     Row(Modifier.fillMaxWidth()) {
         Column(
-            modifier = Modifier.width(58.dp).height(174.dp),
+            modifier = Modifier.width(58.dp).height(130.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             for (step in 3 downTo 0) {
@@ -222,7 +235,7 @@ private fun LineChart(data: ChartData) {
         Canvas(
             Modifier
                 .weight(1f)
-                .height(174.dp)
+                .height(130.dp)
                 .pointerInput(data) {
                     detectTapGestures { picked = index(it.x, size.width) }
                 }
@@ -315,10 +328,12 @@ fun StockChart(symbol: String) {
         data = try {
             if (span == Span.DAY) {
                 val ticks = History.intraday(ticker)
+                val previous = ticks.firstOrNull()?.let { previousClose(ticker, it.time) }
                 ChartData(
-                    ticks.map { it.price },
-                    note = if (ticks.size < 2) "No intraday data" else "",
-                    labels = ticks.map { label("HH:mm", it.time) }
+                    listOfNotNull(previous) + ticks.map { it.price },
+                    note = if (ticks.isEmpty()) "No intraday data" else "",
+                    labels = listOfNotNull(previous?.let { "Prev close" }) +
+                            ticks.map { label("HH:mm", it.time) }
                 )
             } else {
                 val bars = History.daily(ticker).bars
@@ -378,7 +393,7 @@ fun PortfolioChart(rows: List<Position>) {
                     val points = runCatching {
                         if (span == Span.DAY) {
                             // Five-minute steps, so both data sources line up.
-                            History.intraday(ticker).associate { it.time / 300_000 to it.price }
+                            dayPoints(ticker)
                         } else {
                             History.daily(ticker).bars.associate { it.day to it.close }
                         }
@@ -390,7 +405,7 @@ fun PortfolioChart(rows: List<Position>) {
                 if (!showNifty) return@async emptyMap()
                 runCatching {
                     if (span == Span.DAY) {
-                        History.intraday("^NSEI").associate { it.time / 300_000 to it.price }
+                        dayPoints("^NSEI")
                     } else {
                         History.daily("^NSEI").bars.associate { it.day to it.close }
                     }
@@ -427,7 +442,7 @@ fun PortfolioChart(rows: List<Position>) {
             overlayLabel = if (overlay.isNotEmpty()) "Nifty" else "",
             labels = times.map {
                 if (span == Span.DAY) {
-                    label("HH:mm", it * 300_000)
+                    if (it == 0L) "Prev close" else label("HH:mm", it * 300_000)
                 } else {
                     label("d MMM yy", it * 86_400_000, "UTC")
                 }

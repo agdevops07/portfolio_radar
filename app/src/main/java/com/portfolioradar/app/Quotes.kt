@@ -71,6 +71,7 @@ object Refresher {
     private val mutex = Mutex()
 
     suspend fun refresh(context: Context) = mutex.withLock {
+        AppSettings.load(context)
         HoldingsStore.sync(context)
         val holdingsTickers = HoldingsStore.lots.map { it.ticker }.distinct()
         val tickers = if (RadarPulseWidget.hasWidgets(context)) {

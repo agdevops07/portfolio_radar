@@ -56,9 +56,15 @@ internal val CardColor: Color get() = if (darkMode) Color(0xFF121720) else Color
 internal val InsetColor: Color get() = if (darkMode) Color(0xFF1A2130) else Color(0xFFEEF1F6)
 internal val Outline: Color get() = if (darkMode) Color(0xFF263042) else Color(0xFFE2E7F0)
 internal val Accent: Color get() = if (darkMode) Color(0xFF60A5FA) else Color(0xFF2563EB)
-internal val Positive: Color get() = if (darkMode) Color(0xFF22C55E) else Color(0xFF059669)
-internal val Negative: Color get() = if (darkMode) Color(0xFFF43F5E) else Color(0xFFE11D48)
-internal val Warning: Color get() = if (darkMode) Color(0xFFF59E0B) else Color(0xFFB45309)
+internal val Positive: Color get() =
+    if (AppSettings.colorBlind) Color(if (darkMode) 0xFF38BDF8 else 0xFF0369A1)
+    else if (darkMode) Color(0xFF22C55E) else Color(0xFF059669)
+internal val Negative: Color get() =
+    if (AppSettings.colorBlind) Color(if (darkMode) 0xFFFB923C else 0xFFC2410C)
+    else if (darkMode) Color(0xFFF43F5E) else Color(0xFFE11D48)
+internal val Warning: Color get() =
+    if (AppSettings.colorBlind) Color(if (darkMode) 0xFFFDE047 else 0xFF7C5E00)
+    else if (darkMode) Color(0xFFF59E0B) else Color(0xFFB45309)
 internal val TextPrimary: Color get() = if (darkMode) Color(0xFFF1F5F9) else Color(0xFF0F172A)
 internal val TextSecondary: Color get() = if (darkMode) Color(0xFF94A3B8) else Color(0xFF64748B)
 internal const val TABULAR_NUMS = "tnum"
@@ -126,6 +132,7 @@ class MainActivity : ComponentActivity() {
         val themePrefs = getSharedPreferences("theme", Context.MODE_PRIVATE)
         darkMode = themePrefs.getBoolean("dark", true)
         hideAmounts = themePrefs.getBoolean("hide", false)
+        AppSettings.load(this)
 
         setContent {
             SideEffect {
@@ -171,7 +178,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private val TAB_TITLES = listOf("Portfolio", "Radar", "Holdings")
+private val TAB_TITLES = listOf("Portfolio", "Radar", "Settings")
 
 @Composable
 private fun AppTabs(context: Context) {
@@ -212,10 +219,6 @@ private fun AppTabs(context: Context) {
                 prefs.edit().putBoolean("hide", hideAmounts).apply()
                 PortfolioWidget.updateAll(context)
             }
-            HeaderToggleChip(if (darkMode) "☀ Day" else "☾ Night", false) {
-                darkMode = !darkMode
-                prefs.edit().putBoolean("dark", darkMode).apply()
-            }
         }
         HorizontalDivider(color = Outline.copy(alpha = 0.7f))
         Box(Modifier.weight(1f).consumeWindowInsets(WindowInsets.navigationBars)) {
@@ -223,7 +226,7 @@ private fun AppTabs(context: Context) {
                 when (tab) {
                     0 -> PortfolioScreen()
                     1 -> Dashboard(context)
-                    else -> HoldingsScreen()
+                    else -> SettingsScreen()
                 }
             }
         }
@@ -293,7 +296,8 @@ private fun TabIcon(index: Int) {
                 drawCircle(color, size.minDimension / 5, style = line)
                 drawLine(color, center, Offset(size.width * 0.8f, size.height * 0.2f), w, cap = androidx.compose.ui.graphics.StrokeCap.Round)
             }
-            else -> listOf(0.26f, 0.5f, 0.74f).forEach {
+            else -> listOf(0.26f to 0.65f, 0.5f to 0.35f, 0.74f to 0.55f).forEach { (it, knob) ->
+                drawCircle(color, 2.6.dp.toPx(), Offset(size.width * knob, size.height * it))
                 drawLine(
                     color,
                     Offset(w, size.height * it),

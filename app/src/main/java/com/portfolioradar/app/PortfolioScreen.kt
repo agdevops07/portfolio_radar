@@ -26,8 +26,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 
-private const val REFRESH_MS = 15_000L
-
 private enum class Order(val label: String) {
     VALUE("Value"), DAY("Day %"), TOTAL("Total %"), NAME("Name")
 }
@@ -70,7 +68,7 @@ fun PortfolioScreen() {
                     }
                 }
                 first = false
-                delay(REFRESH_MS)
+                delay(AppSettings.appSeconds * 1000L)
             }
         }
     }
@@ -163,7 +161,7 @@ fun PortfolioScreen() {
                 DropChip(activeUser ?: "All users", activeUser != null, listOf("All users") + users) {
                     user = if (it == 0) null else users[it - 1]
                 }
-                DropChip(activeHolder ?: "All holders", activeHolder != null, listOf("All holders") + holders) {
+                DropChip(activeHolder ?: "All portfolios", activeHolder != null, listOf("All portfolios") + holders) {
                     holder = if (it == 0) null else holders[it - 1]
                 }
                 DropChip("Sort: ${order.label}", false, Order.values().map { it.label }) {
@@ -181,7 +179,7 @@ fun PortfolioScreen() {
         if (rows.isEmpty()) {
             item {
                 Text(
-                    if (tickers.isEmpty()) "No holdings yet. Add them in the Holdings tab."
+                    if (tickers.isEmpty()) "No holdings yet. Add them in Settings → Holdings."
                     else "No holdings for this combination.",
                     modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -243,8 +241,8 @@ private fun Totals(rows: List<Position>, quotes: Map<String, Quote>) {
             .clip(RoundedCornerShape(18.dp))
             .background(CardColor)
             .border(1.dp, Outline, RoundedCornerShape(18.dp))
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(verticalAlignment = Alignment.Top) {
             Column(modifier = Modifier.weight(1f)) {
@@ -252,7 +250,7 @@ private fun Totals(rows: List<Position>, quotes: Map<String, Quote>) {
                 Spacer(Modifier.height(2.dp))
                 Text(
                     masked("₹${whole(value)}"),
-                    fontSize = 28.sp,
+                    fontSize = 24.sp,
                     fontWeight = FontWeight.Bold,
                     color = TextPrimary,
                     letterSpacing = (-0.6).sp,

@@ -26,9 +26,8 @@ import kotlinx.coroutines.launch
 private const val LIVE_CHANNEL = "live_mode"
 private const val LIVE_ID = 2001
 private const val ACTION_STOP = "com.portfolioradar.app.STOP_LIVE"
-private const val EVERY_MS = 60_000L
 
-/** Refreshes prices and widgets every minute until the market closes. */
+/** Refreshes prices and widgets at the chosen interval until the market closes. */
 class LiveService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var loop: Job? = null
@@ -71,7 +70,7 @@ class LiveService : Service() {
                 while (true) {
                     refresh()
                     if (!Market.isOpen()) break
-                    delay(EVERY_MS)
+                    delay(AppSettings.liveSeconds * 1000L)
                 }
                 stopSelf()
             }

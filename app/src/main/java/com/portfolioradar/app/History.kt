@@ -102,7 +102,7 @@ object History {
         val symbol = URLEncoder.encode(ticker, "UTF-8")
         val body = get(
             "https://query1.finance.yahoo.com/v8/finance/chart/$symbol" +
-                    "?$query&_=${System.currentTimeMillis() / 5000}"
+                    "?$query&_=${System.currentTimeMillis() / (AppSettings.bustSeconds * 1000L)}"
         )
         return JSONObject(body).getJSONObject("chart").getJSONArray("result").getJSONObject(0)
     }

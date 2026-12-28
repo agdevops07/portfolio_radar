@@ -383,7 +383,7 @@ private fun LotDialog(lot: Lot?, onDismiss: () -> Unit, onSave: (Lot) -> Unit) {
                 Field("Quantity", quantity, KeyboardType.Number) { quantity = it }
                 Field("Buy price (₹)", price, KeyboardType.Decimal) { price = it }
                 Field("Buy date (DD-MM-YYYY)", date) { date = it }
-                Field("Holder", holder) { holder = it }
+                Field("Portfolio", holder) { holder = it }
                 Field("User", user) { user = it }
                 if (error.isNotBlank()) {
                     Text(error, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)

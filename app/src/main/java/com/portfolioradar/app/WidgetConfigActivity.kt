@@ -150,9 +150,9 @@ class WidgetConfigActivity : ComponentActivity() {
                             )
 
                             ConfigDropdown(
-                                label = "Holder filter",
-                                selectedLabel = holder.ifEmpty { "All holders" },
-                                options = (listOf("") + holders).map { it to it.ifEmpty { "All holders" } },
+                                label = "Portfolio filter",
+                                selectedLabel = holder.ifEmpty { "All portfolios" },
+                                options = (listOf("") + holders).map { it to it.ifEmpty { "All portfolios" } },
                                 onSelect = { holder = it }
                             )
                         }

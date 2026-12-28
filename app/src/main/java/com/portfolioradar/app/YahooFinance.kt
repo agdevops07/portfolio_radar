@@ -21,9 +21,6 @@ data class FetchResult(val quotes: Map<String, Quote>, val error: String?)
 // No CORS proxy needed: that restriction applies to browsers, not Android apps.
 // This has no UI code, so a home screen widget can reuse it later.
 object YahooFinance {
-    // The URL changes every 5 s, so a cached copy of an older request isn't reused.
-    private const val BUST_MS = 5_000L
-
     private val hosts = listOf("query1.finance.yahoo.com", "query2.finance.yahoo.com")
 
     // Four history downloads at a time, to stay gentle on Yahoo.
@@ -75,7 +72,7 @@ object YahooFinance {
         // If the NSE symbol fails, try the same symbol on BSE.
         for (symbol in listOfNotNull(ticker, History.bseTwin(ticker))) for (host in hosts) {
             if (result.isSuccess) break
-            val bust = System.currentTimeMillis() / BUST_MS
+            val bust = System.currentTimeMillis() / (AppSettings.bustSeconds * 1000L)
             result = runCatching {
                 request("https://$host/v8/finance/chart/${URLEncoder.encode(symbol, "UTF-8")}?interval=2m&range=1d&_=$bust")
             }

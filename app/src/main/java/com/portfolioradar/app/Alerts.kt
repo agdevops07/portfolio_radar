@@ -10,13 +10,12 @@ import android.content.pm.PackageManager
 import android.os.Build
 import kotlin.math.abs
 
-private const val BIG_MOVE_PERCENT = 5.0
 private const val CHANNEL = "price_alerts"
 
 /** Notifies once a day per stock: a big move, or a fall below the 200-day average. */
 object Alerts {
     suspend fun check(context: Context) {
-        if (!Market.isOpen()) return
+        if (!Market.isOpen() || !AppSettings.alertsOn) return
         if (Build.VERSION.SDK_INT >= 33 &&
             context.checkSelfPermission("android.permission.POST_NOTIFICATIONS") !=
             PackageManager.PERMISSION_GRANTED
@@ -33,13 +32,15 @@ object Alerts {
             val name = ticker.substringBefore('.').removeSuffix("-SM")
             val change = (quote.price / previous - 1) * 100
 
-            if (abs(change) >= BIG_MOVE_PERCENT && prefs.getLong("move_$ticker", 0) != today) {
+            if (abs(change) >= AppSettings.movePercent && prefs.getLong("move_$ticker", 0) != today) {
                 notify(
                     context, "move_$ticker",
                     "$name ${signed(change)}% today", "Now ₹${money(quote.price)}"
                 )
                 prefs.edit().putLong("move_$ticker", today).apply()
             }
+
+            if (!AppSettings.averageAlert) continue
 
             // The average is worked out once a day, from closes before today.
             if (prefs.getLong("smaDay_$ticker", 0) != today) {
