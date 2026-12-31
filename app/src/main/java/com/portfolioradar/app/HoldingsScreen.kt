@@ -191,9 +191,9 @@ fun HoldingsScreen() {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(16.dp))
                     .background(CardColor)
-                    .border(1.dp, Outline, RoundedCornerShape(14.dp))
+                    .border(1.dp, Outline, RoundedCornerShape(16.dp))
                     .padding(start = 14.dp, top = 11.dp, bottom = 11.dp, end = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {

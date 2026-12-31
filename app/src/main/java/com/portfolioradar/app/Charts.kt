@@ -480,9 +480,9 @@ fun PortfolioChart(rows: List<Position>) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(CardColor)
-            .border(1.dp, Outline, RoundedCornerShape(18.dp))
+            .border(1.dp, Outline, RoundedCornerShape(16.dp))
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {

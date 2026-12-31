@@ -220,7 +220,7 @@ fun ToolsPage(onBack: (() -> Unit)? = null) {
             modifier = Modifier.weight(1f).fillMaxWidth()
                 .verticalScroll(rememberScrollState()).imePadding()
                 .padding(
-                    horizontal = if (current == null) 16.dp else 12.dp,
+                    horizontal = 16.dp,
                     vertical = if (current == null) 16.dp else 8.dp
                 ),
             verticalArrangement = Arrangement.spacedBy(if (current == null) 10.dp else 6.dp)
@@ -387,8 +387,8 @@ private fun TickerPrice(ticker: String, onTicker: (String) -> Unit, price: Strin
 @Composable
 private fun Info(lines: List<String>) {
     Column(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-            .background(InsetColor).padding(10.dp),
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+            .background(InsetColor).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) { lines.forEach { Text(it, fontSize = 13.sp, color = TextPrimary) } }
 }
@@ -707,8 +707,8 @@ private fun Heading(text: String) =
 @Composable
 private fun DraftCard(lines: List<String>, onApply: () -> Unit) {
     Column(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-            .background(CardColor).padding(14.dp),
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+            .background(CardColor).border(1.dp, Outline, RoundedCornerShape(16.dp)).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Text("Draft", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextPrimary)

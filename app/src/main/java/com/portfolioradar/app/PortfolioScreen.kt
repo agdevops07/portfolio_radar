@@ -238,9 +238,9 @@ private fun Totals(rows: List<Position>, quotes: Map<String, Quote>) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(CardColor)
-            .border(1.dp, Outline, RoundedCornerShape(18.dp))
+            .border(1.dp, Outline, RoundedCornerShape(16.dp))
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {

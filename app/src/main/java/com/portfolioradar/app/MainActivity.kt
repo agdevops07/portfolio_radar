@@ -145,6 +145,13 @@ class MainActivity : ComponentActivity() {
             }
             val base = if (darkMode) darkColorScheme() else lightColorScheme()
             MaterialTheme(
+                shapes = Shapes(
+                    extraSmall = RoundedCornerShape(12.dp),
+                    small = RoundedCornerShape(12.dp),
+                    medium = RoundedCornerShape(16.dp),
+                    large = RoundedCornerShape(16.dp),
+                    extraLarge = RoundedCornerShape(20.dp)
+                ),
                 colorScheme = base.copy(
                     primary = Accent,
                     onPrimary = if (darkMode) Color.Black else Color.White,
@@ -154,6 +161,16 @@ class MainActivity : ComponentActivity() {
                     onSurface = TextPrimary,
                     onSurfaceVariant = TextSecondary,
                     surfaceContainerHigh = CardColor,
+                    surfaceContainer = CardColor,
+                    surfaceContainerLow = CardColor,
+                    surfaceContainerHighest = InsetColor,
+                    surfaceVariant = InsetColor,
+                    surfaceTint = CardColor,
+                    primaryContainer = InsetColor,
+                    onPrimaryContainer = TextPrimary,
+                    secondaryContainer = InsetColor,
+                    onSecondaryContainer = TextPrimary,
+                    outlineVariant = Outline,
                     outline = Outline
                 )
             ) {
@@ -197,28 +214,32 @@ private fun AppTabs(context: Context) {
     BackHandler(enabled = tab != 0) { tab = 0 }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(Background)
-                .statusBarsPadding()
-                .padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    TAB_TITLES[tab],
-                    fontSize = 23.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = TextPrimary,
-                    letterSpacing = (-0.4).sp
-                )
-            }
-            HeaderToggleChip(if (hideAmounts) "Show ₹" else "Hide ₹", hideAmounts) {
-                hideAmounts = !hideAmounts
-                prefs.edit().putBoolean("hide", hideAmounts).apply()
-                PortfolioWidget.updateAll(context)
+        if (StockNav.ticker != null || StockNav.subPage) {
+            Spacer(Modifier.statusBarsPadding())
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Background)
+                    .statusBarsPadding()
+                    .padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        TAB_TITLES[tab],
+                        fontSize = 23.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimary,
+                        letterSpacing = (-0.4).sp
+                    )
+                }
+                HeaderToggleChip(if (hideAmounts) "Show ₹" else "Hide ₹", hideAmounts) {
+                    hideAmounts = !hideAmounts
+                    prefs.edit().putBoolean("hide", hideAmounts).apply()
+                    PortfolioWidget.updateAll(context)
+                }
             }
         }
         HorizontalDivider(color = Outline.copy(alpha = 0.7f))
@@ -614,9 +635,9 @@ private fun Summary(stocks: List<StockSnapshot>) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(CardColor)
-            .border(1.dp, Outline, RoundedCornerShape(18.dp))
+            .border(1.dp, Outline, RoundedCornerShape(16.dp))
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {

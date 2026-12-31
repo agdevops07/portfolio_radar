@@ -78,6 +78,10 @@ private enum class Page(val title: String, val summary: String) {
 fun SettingsScreen() {
     var page by rememberSaveable { mutableStateOf<Page?>(null) }
     BackHandler(enabled = page != null) { page = null }
+    DisposableEffect(page) {
+        StockNav.subPage = page != null
+        onDispose { StockNav.subPage = false }
+    }
 
     val current = page
     if (current == null) {

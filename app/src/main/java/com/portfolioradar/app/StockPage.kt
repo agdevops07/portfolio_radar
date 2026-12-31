@@ -52,6 +52,8 @@ fun shortVolume(value: Double): String {
 /** The stock whose page is open, if any. */
 object StockNav {
     var ticker by mutableStateOf<String?>(null)
+    /** True while a screen draws its own back bar. */
+    var subPage by mutableStateOf(false)
 }
 
 @Composable

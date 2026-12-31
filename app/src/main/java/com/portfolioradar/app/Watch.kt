@@ -149,8 +149,8 @@ fun WatchScreen() {
 
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding()
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Section.values().forEach { Pill(it.label, section == it) { section = it } }
@@ -359,11 +359,11 @@ private fun Input(
 
 @Composable
 private fun Item(highlight: Boolean = false, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(16.dp)
     Column(
         modifier = Modifier.fillMaxWidth().clip(shape).background(CardColor)
             .border(1.dp, if (highlight) Warning else Outline, shape)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(12.dp),
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
         content = content
     )
