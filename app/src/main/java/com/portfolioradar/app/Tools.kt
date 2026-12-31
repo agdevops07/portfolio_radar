@@ -1,11 +1,11 @@
 package com.portfolioradar.app
 
 import android.content.Context
+import androidx.activity.compose.BackHandler
 import androidx.compose.ui.Alignment
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -85,7 +85,9 @@ private fun draftSale(
             result[masterIndexes.first()] = first.copy(quantity = count, buyPrice = price)
         }
     } else {
-        require(seller != master || masterIndexes.isEmpty()) { "Enter the broker's new average to recalculate $master" }
+        if (seller == master && masterIndexes.isNotEmpty()) {
+            notes += "No broker average given, so $master's remaining lots keep their prices."
+        }
     }
 
     val updated = result.filterNotNull()
@@ -131,7 +133,8 @@ private fun renameInWidgets(context: Context, prefix: String, old: String, new: 
 }
 
 private enum class Tool(val icon: String, val label: String, val about: String) {
-    SALE("₹", "Sell and reinvest", "Record a sale, rebalance, buy with the cash"),
+    SALE("₹", "Sell", "Record a sale, rebalance, track the cash"),
+    BUY("+", "Buy", "Record a purchase, from cash or new money"),
     SWITCH("⇄", "Switch calculator", "Sell one stock, how many of another?"),
     AVERAGE("≈", "Average", "New average or shares needed for a target"),
     CASH("◎", "Cash balances", "Cash by portfolio and user"),
@@ -181,12 +184,8 @@ private fun renameCash(context: Context, user: Boolean, old: String, new: String
     edit.apply()
 }
 
-private fun buyLot(ticker: String, quantity: String, price: Double, holder: String, user: String): Lot =
-    makeLot(
-        symbol(ticker), quantity, price.toString(),
-        java.text.SimpleDateFormat("dd-MM-yyyy", java.util.Locale.US).format(java.util.Date()),
-        holder, user
-    )
+private fun today(): String =
+    java.text.SimpleDateFormat("dd-MM-yyyy", java.util.Locale.US).format(java.util.Date())
 
 private fun save(context: Context, lots: List<Lot>): String = try {
     HoldingsStore.save(context, lots)
@@ -196,7 +195,7 @@ private fun save(context: Context, lots: List<Lot>): String = try {
 }
 
 @Composable
-fun ToolsPage() {
+fun ToolsPage(onBack: (() -> Unit)? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var tool by rememberSaveable { mutableStateOf<Tool?>(null) }
@@ -204,67 +203,76 @@ fun ToolsPage() {
     var confirmPush by remember { mutableStateOf(false) }
     BackHandler(enabled = tool != null) { tool = null }
 
-    if (HoldingsStore.lots.isEmpty()) {
-        Text("Add holdings first.", Modifier.padding(16.dp), color = TextSecondary)
-        return
-    }
+    val current = tool
+    Column(Modifier.fillMaxSize()) {
+        TopBar(
+            current?.label ?: "Tools",
+            if (current != null) ({ tool = null }) else onBack
+        )
 
-    Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        val current = tool
-        if (current == null) {
-            Tool.values().toList().chunked(2).forEach { pair ->
-                Row(
-                    modifier = Modifier.height(IntrinsicSize.Max),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    pair.forEach { item ->
-                        val shape = RoundedCornerShape(16.dp)
-                        Column(
-                            modifier = Modifier.weight(1f).fillMaxHeight().clip(shape)
-                                .background(CardColor).border(1.dp, Outline, shape)
-                                .clickable { tool = item; message = "" }.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier.size(38.dp).clip(RoundedCornerShape(12.dp))
-                                    .background(Accent.copy(alpha = 0.15f)),
-                                contentAlignment = Alignment.Center
-                            ) { Text(item.icon, fontSize = 18.sp, color = Accent) }
-                            Heading(item.label)
-                            Text(item.about, fontSize = 11.sp, color = TextSecondary)
+        if (HoldingsStore.lots.isEmpty()) {
+            Text("Add holdings first.", Modifier.padding(16.dp), color = TextSecondary)
+            return@Column
+        }
+
+        // The tool list keeps its roomy spacing; open tools are condensed.
+        Column(
+            modifier = Modifier.weight(1f).fillMaxWidth()
+                .verticalScroll(rememberScrollState()).imePadding()
+                .padding(
+                    horizontal = if (current == null) 16.dp else 12.dp,
+                    vertical = if (current == null) 16.dp else 8.dp
+                ),
+            verticalArrangement = Arrangement.spacedBy(if (current == null) 10.dp else 6.dp)
+        ) {
+            if (current == null) {
+                Tool.values().toList().chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.height(IntrinsicSize.Max),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        pair.forEach { item ->
+                            val shape = RoundedCornerShape(16.dp)
+                            Column(
+                                modifier = Modifier.weight(1f).fillMaxHeight().clip(shape)
+                                    .background(CardColor).border(1.dp, Outline, shape)
+                                    .clickable { tool = item; message = "" }.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier.size(38.dp).clip(RoundedCornerShape(12.dp))
+                                        .background(Accent.copy(alpha = 0.15f)),
+                                    contentAlignment = Alignment.Center
+                                ) { Text(item.icon, fontSize = 18.sp, color = Accent) }
+                                Heading(item.label)
+                                Text(item.about, fontSize = 11.sp, color = TextSecondary)
+                            }
                         }
                     }
                 }
-            }
-        } else {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { tool = null }) { Text("‹ All tools") }
-                Heading(current.label)
-            }
-            when (current) {
-                Tool.SALE -> SaleTool { message = it }
-                Tool.SWITCH -> SwitchTool()
-                Tool.AVERAGE -> AverageTool()
-                Tool.CASH -> CashTool { message = it }
-                Tool.SPLIT -> SplitTool { message = it }
-                Tool.RENAME -> RenameTool { message = it }
-            }
-        }
-
-        if (message.isNotEmpty()) Text(message, fontSize = 12.sp, color = Accent)
-        if (HoldingsStore.pending) {
-            OutlinedButton(
-                enabled = !HoldingsStore.busy,
-                modifier = Modifier.fillMaxWidth(),
-                onClick = {
-                    if (HoldingsStore.hasToken(context)) confirmPush = true
-                    else message = "Add your GitHub token in Settings → Holdings first."
+            } else {
+                when (current) {
+                    Tool.SALE -> SaleTool { message = it }
+                    Tool.BUY -> BuyTool { message = it }
+                    Tool.SWITCH -> SwitchTool()
+                    Tool.AVERAGE -> AverageTool()
+                    Tool.CASH -> CashTool()
+                    Tool.SPLIT -> SplitTool { message = it }
+                    Tool.RENAME -> RenameTool { message = it }
                 }
-            ) { Text(if (HoldingsStore.busy) "Updating…" else "Push to GitHub") }
+            }
+
+            if (message.isNotEmpty()) Text(message, fontSize = 12.sp, color = Accent)
+            if (HoldingsStore.pending) {
+                OutlinedButton(
+                    enabled = !HoldingsStore.busy,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        if (HoldingsStore.hasToken(context)) confirmPush = true
+                        else message = "Add your GitHub token in Settings → Holdings first."
+                    }
+                ) { Text(if (HoldingsStore.busy) "Updating…" else "Push to GitHub") }
+            }
         }
     }
 
@@ -309,15 +317,44 @@ private fun picker(withStock: Boolean): Pick {
     val inHolder = lots.filter { it.holder == holder }
     val tickers = inHolder.map { it.ticker }.distinct().sorted()
     val ticker = t.takeIf { it in tickers } ?: tickers.first()
-    ConfigDropdown("Portfolio", holder, holders.map { it to it }) { h = it }
-    if (withStock) ConfigDropdown("Stock", ticker, tickers.map { it to it }) { t = it }
     val pool = if (withStock) inHolder.filter { it.ticker == ticker } else inHolder
     val users = pool.map { it.user }.distinct()
     val user = u.takeIf { it in users } ?: users.first()
-    ConfigDropdown("User", user, users.map { it to it }) { u = it }
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Select("Portfolio", holder, holders, Modifier.weight(1f)) { h = it }
+        if (withStock) Select("Stock", ticker, tickers, Modifier.weight(1.3f)) { t = it }
+        Select("User", user, users, Modifier.weight(1f)) { u = it }
+    }
     val mine = pool.filter { it.user == user }
-    if (withStock) Text("$user holds ${describe(mine)}", fontSize = 13.sp, color = TextPrimary)
+    if (withStock) Text("$user holds ${describe(mine)}", fontSize = 12.sp, color = TextSecondary)
     return Pick(holder, user, ticker, mine)
+}
+
+/** A compact labelled dropdown. */
+@Composable
+private fun Select(
+    label: String,
+    value: String,
+    options: List<String>,
+    modifier: Modifier = Modifier.fillMaxWidth(),
+    onSelect: (String) -> Unit
+) {
+    var open by remember { mutableStateOf(false) }
+    Column(modifier) {
+        Text(label, fontSize = 10.sp, color = TextSecondary)
+        Box {
+            OutlinedButton(
+                onClick = { open = true },
+                modifier = Modifier.fillMaxWidth().height(36.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp)
+            ) { Text("$value ▾", fontSize = 12.sp, maxLines = 1) }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                options.forEach {
+                    DropdownMenuItem(text = { Text(it) }, onClick = { onSelect(it); open = false })
+                }
+            }
+        }
+    }
 }
 
 /** A Yahoo ticker with an editable price that can be fetched. */
@@ -325,11 +362,16 @@ private fun picker(withStock: Boolean): Pick {
 private fun TickerPrice(ticker: String, onTicker: (String) -> Unit, price: String, onPrice: (String) -> Unit) {
     val scope = rememberCoroutineScope()
     var note by remember { mutableStateOf("") }
-    NumberField("Buy ticker (Yahoo, e.g. JASH.NS)", ticker, KeyboardType.Text) {
-        onTicker(it); onPrice(""); note = ""
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        NumberField("Ticker (Yahoo)", ticker, KeyboardType.Text, Modifier.weight(1f)) {
+            onTicker(it); onPrice(""); note = ""
+        }
+        NumberField("Buy price ₹", price, modifier = Modifier.weight(1f), onChange = onPrice)
     }
     TextButton(
         enabled = ticker.isNotBlank(),
+        modifier = Modifier.height(32.dp),
+        contentPadding = PaddingValues(horizontal = 4.dp),
         onClick = {
             val wanted = symbol(ticker)
             note = "Fetching…"
@@ -339,17 +381,15 @@ private fun TickerPrice(ticker: String, onTicker: (String) -> Unit, price: Strin
                 if (quote != null) onPrice(quote.price.toString())
             }
         }
-    ) { Text("Get current price") }
-    if (note.isNotEmpty()) Text(note, fontSize = 11.sp, color = TextSecondary)
-    NumberField("Buy price (₹)", price, onChange = onPrice)
+    ) { Text(if (note.isEmpty()) "Get current price" else note, fontSize = 12.sp) }
 }
 
 @Composable
 private fun Info(lines: List<String>) {
     Column(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-            .background(InsetColor).padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+            .background(InsetColor).padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) { lines.forEach { Text(it, fontSize = 13.sp, color = TextPrimary) } }
 }
 
@@ -369,26 +409,25 @@ private fun SaleTool(onMessage: (String) -> Unit) {
     var price by remember(key) { mutableStateOf("") }
     var average by remember(key) { mutableStateOf("") }
     var fee by remember(key) { mutableStateOf("") }
-    var reinvest by remember(key) { mutableStateOf(false) }
-    var ticker by remember(key) { mutableStateOf("") }
-    var buyPrice by remember(key) { mutableStateOf("") }
-    var quantity by remember(key) { mutableStateOf("") }
-    var buyFee by remember(key) { mutableStateOf("") }
 
     val count = sold.trim().toIntOrNull() ?: 0
     val value = count * (number(price) ?: 0.0)
-    NumberField("Quantity sold", sold) { sold = it; onMessage("") }
-    NumberField("Sell price (₹)", price) { price = it }
-    NumberField(
-        if (pick.user == master) "Broker's new average (₹)" else "Broker's new average (₹, optional)",
-        average
-    ) { average = it }
-    NumberField("Sell charges (₹, blank = about ${money(sellCharges(value))})", fee) { fee = it }
-    ConfigDropdown("Balancing user (takes the average difference)", master, allUsers.map { it to it }) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        NumberField("Qty sold", sold, modifier = Modifier.weight(1f)) { sold = it; onMessage("") }
+        NumberField("Sell price ₹ (opt.)", price, modifier = Modifier.weight(1f)) { price = it }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        NumberField(
+            "Broker avg (opt.)",
+            average, modifier = Modifier.weight(1f)
+        ) { average = it }
+        NumberField("Charges (≈${money(sellCharges(value))})", fee, modifier = Modifier.weight(1f)) { fee = it }
+    }
+    Select("Balancing user (takes the average difference)", master, allUsers) {
         picked = it
         prefs.edit().putString("master", it).apply()
     }
-    if (count <= 0 || value <= 0) return
+    if (count <= 0) return
 
     val draft = runCatching {
         require(average.isBlank() || number(average) != null) { "Check the broker average" }
@@ -398,57 +437,102 @@ private fun SaleTool(onMessage: (String) -> Unit) {
         Text(it.message.orEmpty(), fontSize = 12.sp, color = Warning)
         return
     }
-    val sellFee = charges(fee, sellCharges(value))
+    val sellFee = if (value > 0) charges(fee, sellCharges(value)) else 0.0
     val before = cash(context, pick.holder, pick.user)
-    val available = before + value - sellFee
-    Info(
+    val after = maxOf(before + value - sellFee, 0.0)
+    val cashLines = if (value > 0) {
         listOf(
             "Sale value: ₹${money(value)}",
             "Charges: ₹${money(sellFee)}",
             "Cash from sale: ₹${money(value - sellFee)}",
-            "Available with earlier cash: ₹${money(available)}"
+            "Cash balance: ₹${money(before)} → ₹${money(after)}"
         )
-    )
-
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Bought another stock with this cash?", Modifier.weight(1f), fontSize = 13.sp, color = TextPrimary)
-        Switch(checked = reinvest, onCheckedChange = { reinvest = it })
+    } else {
+        listOf("No sell price, so cash stays at ₹${money(before)}")
     }
-    var bought: Lot? = null
-    var left = available
-    if (reinvest) {
-        TickerPrice(ticker, { ticker = it }, buyPrice, { buyPrice = it })
-        val each = number(buyPrice)
-        if (each != null) {
-            val most = maxOf(Math.floor(available / (each * 1.0012)), 0.0).toLong()
-            Text("You can buy up to $most shares", fontSize = 12.sp, color = TextSecondary)
-        }
-        NumberField("Quantity bought", quantity) { quantity = it }
-        val cost = (quantity.trim().toIntOrNull() ?: 0) * (each ?: 0.0)
-        NumberField("Buy charges (₹, blank = about ${money(buyCharges(cost))})", buyFee) { buyFee = it }
-        if (each != null && cost > 0 && ticker.isNotBlank()) {
-            bought = runCatching { buyLot(ticker, quantity, each, pick.holder, pick.user) }.getOrNull()
-            val fees = charges(buyFee, buyCharges(cost))
-            left = available - cost - fees
-            Info(
-                listOf(
-                    "Buy value: ₹${money(cost)} + charges ₹${money(fees)}",
-                    if (left >= 0) "Cash left: ₹${money(left)}"
-                    else "Uses ₹${money(-left)} of new money; cash left ₹0"
-                )
-            )
-        }
-        if (bought == null) {
-            Text("Enter the ticker, price and quantity to continue.", fontSize = 12.sp, color = Warning)
-            return
-        }
-    }
-    val buyLine = bought?.let { "Buy: ${it.quantity} ${it.ticker} @ ₹${money(it.buyPrice)}" }
-    DraftCard(sale.lines + listOfNotNull(buyLine, "Cash after: ₹${money(maxOf(left, 0.0))}")) {
-        val result = save(context, sale.lots + listOfNotNull(bought))
+    DraftCard(sale.lines + cashLines) {
+        val result = save(context, sale.lots)
         if (result.startsWith("Holdings updated")) {
-            setCash(context, pick.holder, pick.user, left)
-            sold = ""; price = ""; average = ""; reinvest = false
+            if (value > 0) setCash(context, pick.holder, pick.user, after)
+            sold = ""; price = ""; average = ""; fee = ""
+        }
+        onMessage(result)
+    }
+}
+
+@Composable
+private fun BuyTool(onMessage: (String) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val lots = HoldingsStore.lots
+    var holder by remember { mutableStateOf(lots.first().holder) }
+    var user by remember { mutableStateOf(lots.first().user) }
+    var ticker by remember { mutableStateOf("") }
+    var price by remember { mutableStateOf("") }
+    var quantity by remember { mutableStateOf("") }
+    var fee by remember { mutableStateOf("") }
+    var useCash by remember { mutableStateOf(true) }
+    var date by remember { mutableStateOf(today()) }
+    var note by remember { mutableStateOf("") }
+
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        PickField("Portfolio", holder, lots.map { it.holder }.distinct(), Modifier.weight(1f)) { holder = it }
+        PickField("User", user, lots.map { it.user }.distinct(), Modifier.weight(1f)) { user = it }
+    }
+    PickField("Stock", ticker, lots.map { it.ticker }.distinct().sorted()) {
+        ticker = it; price = ""; note = ""
+    }
+    val wanted = symbol(ticker)
+    val live = QuoteStore.quotes[wanted]?.price
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        NumberField("Qty bought", quantity, modifier = Modifier.weight(1f)) { quantity = it; onMessage("") }
+        NumberField("Price (${live?.let { money(it) } ?: "₹"})", price, modifier = Modifier.weight(1f)) { price = it }
+    }
+    val count = quantity.trim().toIntOrNull() ?: 0
+    val each = if (price.isBlank()) live else number(price)
+    val cost = count * (each ?: 0.0)
+    NumberField("Charges (opt., ≈${money(buyCharges(cost))})", fee) { fee = it }
+    DateField("Buy date", date) { date = it }
+    TextButton(
+        enabled = wanted.isNotEmpty(),
+        onClick = {
+            note = "Fetching…"
+            scope.launch {
+                val quote = YahooFinance.fetchAll(listOf(wanted)).quotes[wanted]
+                note = if (quote == null) "No price for $wanted" else "$wanted price filled in"
+                if (quote != null) price = quote.price.toString()
+            }
+        }
+    ) { Text(if (note.isEmpty()) "Get current price" else note, fontSize = 12.sp) }
+
+    val balance = cash(context, holder, user)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Pay from cash (₹${money(balance)})", Modifier.weight(1f), fontSize = 13.sp, color = TextPrimary)
+        Switch(checked = useCash, onCheckedChange = { useCash = it })
+    }
+    if (wanted.isEmpty() || count <= 0 || each == null) return
+
+    val lot = runCatching { makeLot(wanted, quantity, each.toString(), date, holder, user) }.getOrElse {
+        Text(it.message.orEmpty(), fontSize = 12.sp, color = Warning)
+        return
+    }
+    val fees = charges(fee, buyCharges(cost))
+    val left = if (useCash) maxOf(balance - cost - fees, 0.0) else balance
+    val mine = lots.filter { it.ticker == lot.ticker && it.holder == lot.holder && it.user == lot.user }
+    val extra = if (useCash) maxOf(cost + fees - balance, 0.0) else cost + fees
+    DraftCard(
+        listOf(
+            "Buy: $count ${lot.ticker} @ ₹${money(each)}",
+            "${lot.holder} · ${lot.user}: ${describe(mine)} → ${describe(mine + lot)}",
+            "Cost with charges: ₹${money(cost + fees)}",
+            "New money needed: ₹${money(extra)}",
+            "Cash after: ₹${money(left)}"
+        )
+    ) {
+        val result = save(context, HoldingsStore.lots + lot)
+        if (result.startsWith("Holdings updated")) {
+            if (useCash) setCash(context, lot.holder, lot.user, left)
+            quantity = ""; price = ""; fee = ""
         }
         onMessage(result)
     }
@@ -457,7 +541,6 @@ private fun SaleTool(onMessage: (String) -> Unit) {
 @Composable
 private fun SwitchTool() {
     val context = LocalContext.current
-    Heading("Sell")
     val pick = picker(withStock = true)
     val key = "${pick.holder}|${pick.user}|${pick.ticker}"
     val live = QuoteStore.quotes[pick.ticker]?.price
@@ -467,8 +550,10 @@ private fun SwitchTool() {
     var buyPrice by remember { mutableStateOf("") }
     var useCash by remember { mutableStateOf(false) }
 
-    NumberField("Quantity to sell", sold) { sold = it }
-    NumberField("Sell price (₹, blank = ${live?.let { money(it) } ?: "—"})", price) { price = it }
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        NumberField("Qty to sell", sold, modifier = Modifier.weight(1f)) { sold = it }
+        NumberField("Price (${live?.let { money(it) } ?: "—"})", price, modifier = Modifier.weight(1f)) { price = it }
+    }
     Heading("Buy")
     TickerPrice(ticker, { ticker = it }, buyPrice, { buyPrice = it })
     val balance = cash(context, pick.holder, pick.user)
@@ -504,8 +589,10 @@ private fun AverageTool() {
     var first by remember { mutableStateOf("") }
     var second by remember { mutableStateOf("") }
     var third by remember { mutableStateOf("") }
-    NumberField("Buy price (₹)", first) { first = it }
-    NumberField("Quantity to buy", second) { second = it }
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        NumberField("Buy price ₹", first, modifier = Modifier.weight(1f)) { first = it }
+        NumberField("Qty to buy", second, modifier = Modifier.weight(1f)) { second = it }
+    }
     NumberField("Or: target average (₹)", third) { third = it }
     val price = number(first) ?: return
     val old = pick.mine.sumOf { it.quantity }
@@ -526,16 +613,13 @@ private fun AverageTool() {
 }
 
 @Composable
-private fun CashTool(onMessage: (String) -> Unit) {
+private fun CashTool() {
     val context = LocalContext.current
     var version by remember { mutableStateOf(0) }
     val pick = picker(withStock = false)
     val key = "${pick.holder}|${pick.user}"
     val balance = remember(key, version) { cash(context, pick.holder, pick.user) }
     var typed by remember(key) { mutableStateOf("") }
-    var ticker by remember(key) { mutableStateOf("") }
-    var price by remember(key) { mutableStateOf("") }
-    var quantity by remember(key) { mutableStateOf("") }
 
     val all = HoldingsStore.lots.map { it.holder to it.user }.distinct()
     Info(all.map { (h, u) -> "$h · $u: ₹${money(remember(h, u, version) { cash(context, h, u) })}" })
@@ -548,33 +632,6 @@ private fun CashTool(onMessage: (String) -> Unit) {
         }
     ) { Text("Save balance") }
 
-    Heading("Buy with this cash")
-    TickerPrice(ticker, { ticker = it }, price, { price = it })
-    NumberField("Quantity bought", quantity) { quantity = it }
-    val each = number(price) ?: return
-    val count = quantity.trim().toIntOrNull() ?: return
-    if (count <= 0 || ticker.isBlank()) return
-    val cost = count * each
-    val left = balance - cost - buyCharges(cost)
-    DraftCard(
-        listOf(
-            "Buy: $count ${symbol(ticker)} @ ₹${money(each)} for ${pick.user}",
-            "Cash after: ₹${money(maxOf(left, 0.0))}"
-        )
-    ) {
-        onMessage(
-            try {
-                val result = save(context, HoldingsStore.lots + buyLot(ticker, quantity, each, pick.holder, pick.user))
-                if (result.startsWith("Holdings updated")) {
-                    setCash(context, pick.holder, pick.user, left)
-                    ticker = ""; price = ""; quantity = ""; version++
-                }
-                result
-            } catch (e: IllegalArgumentException) {
-                e.message ?: "Check the values"
-            }
-        )
-    }
 }
 
 @Composable
@@ -587,7 +644,7 @@ private fun SplitTool(onMessage: (String) -> Unit) {
     var bonus by remember { mutableStateOf(true) }
     var first by remember(ticker, bonus) { mutableStateOf("") }
     var second by remember(ticker, bonus) { mutableStateOf("") }
-    ConfigDropdown("Stock", ticker, tickers.map { it to it }) { picked = it }
+    Select("Stock", ticker, tickers) { picked = it }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Pill("Bonus", bonus) { bonus = true }
         Pill("Split", !bonus) { bonus = false }
@@ -618,7 +675,7 @@ private fun RenameTool(onMessage: (String) -> Unit) {
     }
     val names = lots.map { if (user) it.user else it.holder }.distinct()
     val old = picked.takeIf { it in names } ?: names.first()
-    ConfigDropdown("Current name", old, names.map { it to it }) { picked = it; typed = "" }
+    Select("Current name", old, names) { picked = it; typed = "" }
     NumberField("New name", typed, KeyboardType.Text) { typed = it }
     val new = typed.trim()
     if (new.isEmpty() || new == old || '|' in new) return
@@ -667,14 +724,15 @@ private fun NumberField(
     label: String,
     value: String,
     keyboard: KeyboardType = KeyboardType.Decimal,
+    modifier: Modifier = Modifier.fillMaxWidth(),
     onChange: (String) -> Unit
 ) {
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
-        label = { Text(label) },
+        label = { Text(label, fontSize = 12.sp, maxLines = 1) },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = keyboard),
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier
     )
 }

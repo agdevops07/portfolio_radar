@@ -296,7 +296,6 @@ private fun Totals(rows: List<Position>, quotes: Map<String, Quote>) {
 
 @Composable
 private fun PositionCard(position: Position, quote: Quote?, pricesOnly: Boolean, stale: Boolean, weight: Double?) {
-    var expanded by rememberSaveable { mutableStateOf(false) }
     val symbol = position.ticker.removeSuffix(".NS").removeSuffix("-SM")
     val previous = quote?.previousClose
     val change = if (quote != null && previous != null) quote.price - previous else null
@@ -309,8 +308,7 @@ private fun PositionCard(position: Position, quote: Quote?, pricesOnly: Boolean,
             .clip(RoundedCornerShape(16.dp))
             .background(CardColor)
             .border(1.dp, Outline, RoundedCornerShape(16.dp))
-            .clickable { expanded = !expanded }
-            .animateContentSize()
+            .clickable { StockNav.ticker = position.ticker }
             .padding(14.dp)
     ) {
         Row(verticalAlignment = Alignment.Top) {
@@ -346,7 +344,7 @@ private fun PositionCard(position: Position, quote: Quote?, pricesOnly: Boolean,
                         append("Prev ${previous?.let { "₹${money(it)}" } ?: "—"}")
                         if (!pricesOnly) {
                             append(" · ")
-                            append(if (hideAmounts) "Qty ••" else "${position.quantity} @ ₹${whole(position.averagePrice)}")
+                            append(if (hideAmounts) "Qty ••" else "${position.quantity} @ ₹${money(position.averagePrice)}")
                         }
                     },
                     fontSize = 12.sp,
@@ -432,25 +430,5 @@ private fun PositionCard(position: Position, quote: Quote?, pricesOnly: Boolean,
             }
         }
 
-        if (expanded) {
-            Spacer(Modifier.height(12.dp))
-            HorizontalDivider(color = Outline.copy(alpha = 0.7f))
-            Spacer(Modifier.height(12.dp))
-            StockDetailsTabs(
-                ticker = position.ticker,
-                symbol = symbol,
-                heldQty = position.quantity
-            )
-        }
-
-        Spacer(Modifier.height(6.dp))
-        Text(
-            if (expanded) "Show less ▲" else "Chart, events & news ▼",
-            modifier = Modifier.fillMaxWidth(),
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Medium,
-            color = Accent
-        )
     }
 }

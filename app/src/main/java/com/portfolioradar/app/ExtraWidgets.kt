@@ -1,5 +1,8 @@
 package com.portfolioradar.app
 
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -212,6 +215,12 @@ class CompactPortfolioWidget : AppWidgetProvider() {
     }
 }
 
+private fun shortAmount(value: Double): String = when {
+    value >= 100_000 -> String.format(java.util.Locale.US, "%.2fL", value / 100_000)
+    value >= 1_000 -> String.format(java.util.Locale.US, "%.1fK", value / 1_000)
+    else -> String.format(java.util.Locale.US, "%.0f", value)
+}
+
 /** Builds side-by-side scrollable gainer/loser rows for TopMoversWidget. */
 private fun topMoverRows(context: Context, id: Int): Triple<List<RemoteViews>, Int, Int> {
     val user = PortfolioWidget.selectedUser(context, id)
@@ -378,7 +387,32 @@ class TopMoversWidget : AppWidgetProvider() {
 
             val views = RemoteViews(context.packageName, R.layout.widget_top_movers)
             views.setImageViewResource(R.id.movers_dot, statusDotDrawable(status))
-            views.setTextViewText(R.id.movers_title, user.ifEmpty { holder.ifEmpty { "Top Movers" } })
+            var day = 0.0
+            var previous = 0.0
+            priced.forEach { p ->
+                val q = quotes.getValue(p.ticker)
+                q.previousClose?.let {
+                    day += p.quantity * (q.price - it)
+                    previous += p.quantity * it
+                }
+            }
+            val dayPct = WidgetMath.safePercent(day, previous)
+            val name = user.ifEmpty { holder }
+            val change = when {
+                dayPct == null -> name.ifEmpty { "Top Movers" }
+                PortfolioWidget.hideAmounts(context, id) -> "Day ${signed(dayPct)}%"
+                else -> "${if (day < 0) "-" else "+"}₹${shortAmount(Math.abs(day))} (${signed(dayPct)}%)"
+            }
+            val title = SpannableString(
+                if (name.isEmpty() || dayPct == null) change else "$change · $name"
+            )
+            if (dayPct != null) {
+                title.setSpan(
+                    ForegroundColorSpan(widgetColorForMove(context, dayPct)),
+                    0, change.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+            }
+            views.setTextViewText(R.id.movers_title, title)
             views.setTextViewText(R.id.movers_toggle, if (totalMode) "Total ⇄" else "Today ⇄")
             views.setTextViewText(R.id.movers_gainers_header, "▲ GAINERS ($gainerCount)")
             views.setTextViewText(R.id.movers_losers_header, "▼ LOSERS ($loserCount)")
@@ -409,7 +443,7 @@ class TopMoversWidget : AppWidgetProvider() {
                 .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 .setData(Uri.parse("portfolioradar://movers_open/$id"))
             val mutable = PendingIntent.FLAG_UPDATE_CURRENT or
-                (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
+                    (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
             views.setPendingIntentTemplate(
                 R.id.movers_list,
                 PendingIntent.getActivity(context, id * 10 + 4, openApp, mutable)

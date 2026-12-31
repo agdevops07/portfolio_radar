@@ -85,18 +85,13 @@ private fun label(pattern: String, millis: Long, zone: String = "Asia/Kolkata"):
         .format(Date(millis))
 
 /** The close of the session before the one containing `time`. */
-private suspend fun previousClose(ticker: String, time: Long): Double? = runCatching {
-    val day = (time + 19_800_000) / 86_400_000
-    History.daily(ticker).bars.lastOrNull { it.day < day }?.close
-}.getOrNull()
+private suspend fun previousClose(ticker: String, time: Long): Double? =
+    // The same figure the day change uses; history only when there is no quote.
+    QuoteStore.quotes[ticker]?.previousClose ?: runCatching {
+        History.daily(ticker).bars.lastOrNull { it.day < istDay(time) }?.close
+    }.getOrNull()
 
-/** Five-minute points for one session, starting from the previous close under key 0. */
-private suspend fun dayPoints(ticker: String): Map<Long, Double> {
-    val ticks = History.intraday(ticker)
-    val points = ticks.associate { it.time / 300_000 to it.price }.toMutableMap()
-    ticks.firstOrNull()?.let { first -> previousClose(ticker, first.time)?.let { points[0L] = it } }
-    return points
-}
+private fun istDay(time: Long): Long = (time + 19_800_000) / 86_400_000
 
 @Composable
 private fun SpanPicker(selected: Span, onSelect: (Span) -> Unit) {
@@ -319,7 +314,8 @@ private fun LineChart(data: ChartData) {
 @Composable
 fun StockChart(symbol: String) {
     val ticker = HoldingsStore.lots.map { it.ticker }
-        .firstOrNull { it.removeSuffix(".NS").removeSuffix("-SM") == symbol } ?: "$symbol.NS"
+        .firstOrNull { it.removeSuffix(".NS").removeSuffix("-SM") == symbol }
+        ?: StockNav.ticker ?: if ('.' in symbol) symbol else "$symbol.NS"
     var span by rememberSaveable { mutableStateOf(Span.YEAR) }
     var data by remember { mutableStateOf(ChartData()) }
 
@@ -382,18 +378,17 @@ private fun LegendItem(text: String, color: Color) {
 fun PortfolioChart(rows: List<Position>) {
     var span by rememberSaveable { mutableStateOf(Span.DAY) }
     var showNifty by rememberSaveable { mutableStateOf(true) }
-    var data by remember { mutableStateOf(ChartData()) }
+    var loaded by remember { mutableStateOf(ChartData()) }
     val held = rows.map { it.ticker to it.quantity }.sortedBy { it.first }
 
     LaunchedEffect(held, span, showNifty) {
-        data = ChartData()
-        val (results, niftyPoints) = coroutineScope {
+        loaded = ChartData()
+        var (results, niftyPoints) = coroutineScope {
             val holdingsDeferred = held.map { (ticker, quantity) ->
                 async {
                     val points = runCatching {
                         if (span == Span.DAY) {
-                            // Five-minute steps, so both data sources line up.
-                            dayPoints(ticker)
+                            emptyMap<Long, Double>()
                         } else {
                             History.daily(ticker).bars.associate { it.day to it.close }
                         }
@@ -405,13 +400,37 @@ fun PortfolioChart(rows: List<Position>) {
                 if (!showNifty) return@async emptyMap()
                 runCatching {
                     if (span == Span.DAY) {
-                        dayPoints("^NSEI")
+                        emptyMap<Long, Double>()
                     } else {
                         History.daily("^NSEI").bars.associate { it.day to it.close }
                     }
                 }.getOrDefault(emptyMap())
             }
             holdingsDeferred.awaitAll() to niftyDeferred.await()
+        }
+        if (span == Span.DAY) {
+            val names = held.map { it.first } + if (showNifty) listOf("^NSEI") else emptyList()
+            val ticks = coroutineScope {
+                names.map { name ->
+                    async { name to runCatching { History.intraday(name) }.getOrDefault(emptyList()) }
+                }.awaitAll()
+            }.toMap()
+            // One session only: a stock that hasn't traded in it stays at its previous close.
+            val session = ticks.values.mapNotNull { it.lastOrNull()?.time }.maxOfOrNull { istDay(it) }
+            suspend fun points(name: String): Map<Long, Double> {
+                val own = ticks[name].orEmpty()
+                val today = own.filter { istDay(it.time) == session }
+                // Five-minute steps, so both data sources line up.
+                val map = today.associate { it.time / 300_000 to it.price }.toMutableMap()
+                val previous = when {
+                    today.isNotEmpty() -> previousClose(name, today.first().time)
+                    else -> QuoteStore.quotes[name]?.previousClose ?: own.lastOrNull()?.price
+                }
+                if (previous != null) map[0L] = previous
+                return map
+            }
+            results = held.map { (ticker, quantity) -> Triple(ticker, quantity, points(ticker).toSortedMap()) }
+            niftyPoints = if (showNifty) points("^NSEI") else emptyMap()
         }
         val usable = results.filter { it.third.isNotEmpty() }
         var times = usable.flatMap { it.third.keys }.distinct().sorted()
@@ -436,7 +455,7 @@ fun PortfolioChart(rows: List<Position>) {
             emptyList()
         }
         val missing = results.filter { it.third.isEmpty() }.map { it.first }
-        data = ChartData(
+        loaded = ChartData(
             values = valueList,
             overlay = overlay,
             overlayLabel = if (overlay.isNotEmpty()) "Nifty" else "",
@@ -454,6 +473,9 @@ fun PortfolioChart(rows: List<Position>) {
             }
         )
     }
+
+    // On 1D the line ends at the live prices, so it agrees with the day change above it.
+    val data = if (span == Span.DAY) atLivePrices(loaded, held) else loaded
 
     Column(
         modifier = Modifier
@@ -504,6 +526,27 @@ fun PortfolioChart(rows: List<Position>) {
             }
         }
     }
+}
+
+private fun atLivePrices(data: ChartData, held: List<Pair<String, Int>>): ChartData {
+    if (data.values.size < 2) return data
+    val quotes = QuoteStore.quotes
+    if (held.any { it.first !in quotes }) return data
+    val value = held.sumOf { it.second * quotes.getValue(it.first).price }
+    val index = quotes["^NSEI"]
+    val previous = index?.previousClose
+    val overlay = if (index != null && previous != null && data.overlay.isNotEmpty()) {
+        data.overlay.dropLast(1) + data.overlay.first() * index.price / previous
+    } else {
+        data.overlay
+    }
+    return ChartData(
+        values = data.values.dropLast(1) + value,
+        overlay = overlay,
+        overlayLabel = data.overlayLabel,
+        note = data.note,
+        labels = data.labels
+    )
 }
 
 private enum class DetailTab(val label: String) {

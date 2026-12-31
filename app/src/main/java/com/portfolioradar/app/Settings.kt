@@ -2,6 +2,7 @@ package com.portfolioradar.app
 
 import android.content.Context
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,7 +17,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -30,6 +35,7 @@ object AppSettings {
     var movePercent by mutableStateOf(5)
     var averageAlert by mutableStateOf(true)
     var colorBlind by mutableStateOf(true)
+    var volumeTimes by mutableStateOf(2)
 
     private fun prefs(context: Context) =
         context.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -43,6 +49,7 @@ object AppSettings {
         movePercent = p.getInt("move", 5)
         averageAlert = p.getBoolean("average", true)
         colorBlind = p.getBoolean("colorblind", true)
+        volumeTimes = p.getInt("volume", 2)
     }
 
     fun save(context: Context) {
@@ -54,6 +61,7 @@ object AppSettings {
             .putInt("move", movePercent)
             .putBoolean("average", averageAlert)
             .putBoolean("colorblind", colorBlind)
+            .putInt("volume", volumeTimes)
             .apply()
     }
 }
@@ -89,17 +97,55 @@ fun SettingsScreen() {
         return
     }
 
+    val back = { page = null }
+    // Tools draws its own top bar, so that back goes from a tool to the tool list first.
+    if (current == Page.TOOLS) {
+        ToolsPage(onBack = back)
+        return
+    }
+
     Column(Modifier.fillMaxSize()) {
-        TextButton(onClick = { page = null }, modifier = Modifier.padding(start = 8.dp)) {
-            Text("‹ Settings · ${current.title}")
-        }
+        TopBar(current.title, back)
         when (current) {
             Page.HOLDINGS -> HoldingsScreen()
-            Page.TOOLS -> ToolsPage()
+            Page.TOOLS -> Unit
             Page.REFRESH -> RefreshPage()
             Page.ALERTS -> AlertsPage()
             Page.APPEARANCE -> AppearancePage()
         }
+    }
+}
+
+/** A 24 dp arrow, drawn here so that no icon library is needed. */
+@Composable
+private fun BackArrow() {
+    val color = TextPrimary
+    Canvas(Modifier.size(24.dp)) {
+        fun point(x: Int, y: Int) = Offset(x.dp.toPx(), y.dp.toPx())
+        fun line(from: Offset, to: Offset) =
+            drawLine(color, from, to, strokeWidth = 2.5.dp.toPx(), cap = StrokeCap.Round)
+        val tip = point(3, 12)
+        line(tip, point(21, 12))
+        line(tip, point(11, 4))
+        line(tip, point(11, 20))
+    }
+}
+
+/** Back arrow and screen title, at the top left. */
+@Composable
+fun TopBar(title: String, onBack: (() -> Unit)?) {
+    Row(
+        modifier = Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (onBack != null) {
+            IconButton(onClick = onBack, modifier = Modifier.semantics { contentDescription = "Back" }) {
+                BackArrow()
+            }
+        } else {
+            Spacer(Modifier.width(12.dp))
+        }
+        Text(title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
     }
 }
 
@@ -139,6 +185,10 @@ private fun RefreshPage() {
 private fun AlertsPage() {
     val context = LocalContext.current
     SettingsColumn {
+        Choice(
+            "Volume spike", "Holdings and watchlist: today's volume against the 20-day average",
+            listOf(0, 2, 3, 5, 10), AppSettings.volumeTimes, { if (it == 0) "Off" else "${it}x" }
+        ) { AppSettings.volumeTimes = it; AppSettings.save(context) }
         Toggle("Price alerts", "At most once a day for each stock", AppSettings.alertsOn) {
             AppSettings.alertsOn = it
             AppSettings.save(context)

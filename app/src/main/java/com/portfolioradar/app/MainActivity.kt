@@ -178,13 +178,14 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private val TAB_TITLES = listOf("Portfolio", "Radar", "Settings")
+private val TAB_TITLES = listOf("Portfolio", "Radar", "Settings", "Watch")
 
 @Composable
 private fun AppTabs(context: Context) {
     var tab by rememberSaveable { mutableStateOf(0) }
     LaunchedEffect(pendingTab) {
         pendingTab?.let {
+            StockNav.ticker = null
             tab = it
             pendingTab = null
         }
@@ -222,10 +223,12 @@ private fun AppTabs(context: Context) {
         }
         HorizontalDivider(color = Outline.copy(alpha = 0.7f))
         Box(Modifier.weight(1f).consumeWindowInsets(WindowInsets.navigationBars)) {
-            saved.SaveableStateProvider(tab) {
+            val open = StockNav.ticker
+            if (open != null) StockScreen(open) else saved.SaveableStateProvider(tab) {
                 when (tab) {
                     0 -> PortfolioScreen()
                     1 -> Dashboard(context)
+                    3 -> WatchScreen()
                     else -> SettingsScreen()
                 }
             }
@@ -235,10 +238,11 @@ private fun AppTabs(context: Context) {
             containerColor = CardColor,
             tonalElevation = 0.dp
         ) {
-            TAB_TITLES.forEachIndexed { index, title ->
+            listOf(0, 1, 3, 2).forEach { index ->
+                val title = TAB_TITLES[index]
                 NavigationBarItem(
                     selected = tab == index,
-                    onClick = { tab = index },
+                    onClick = { StockNav.ticker = null; tab = index },
                     icon = { TabIcon(index) },
                     label = {
                         Text(
@@ -295,6 +299,14 @@ private fun TabIcon(index: Int) {
                 drawCircle(color, size.minDimension / 2 - w, style = line)
                 drawCircle(color, size.minDimension / 5, style = line)
                 drawLine(color, center, Offset(size.width * 0.8f, size.height * 0.2f), w, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            }
+            3 -> {
+                // An eye, for the watchlist.
+                drawOval(
+                    color, Offset(w, size.height * 0.22f),
+                    androidx.compose.ui.geometry.Size(size.width - 2 * w, size.height * 0.56f), style = line
+                )
+                drawCircle(color, size.minDimension / 7, center)
             }
             else -> listOf(0.26f to 0.65f, 0.5f to 0.35f, 0.74f to 0.55f).forEach { (it, knob) ->
                 drawCircle(color, 2.6.dp.toPx(), Offset(size.width * knob, size.height * it))
@@ -676,14 +688,17 @@ internal fun Pill(
 
 @Composable
 fun StockCard(stock: StockSnapshot) {
-    var expanded by rememberSaveable { mutableStateOf(false) }
     val tabular = TextStyle(fontFeatureSettings = TABULAR_NUMS)
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .clickable { expanded = !expanded },
+            .clickable {
+                StockNav.ticker = HoldingsStore.lots.map { it.ticker }
+                    .firstOrNull { it.removeSuffix(".NS").removeSuffix("-SM") == stock.symbol }
+                    ?: "${stock.symbol}.NS"
+            },
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = CardColor),
         border = BorderStroke(1.dp, Outline)
@@ -754,48 +769,46 @@ fun StockCard(stock: StockSnapshot) {
                 }
             }
 
-            if (expanded) {
-                val ticker = HoldingsStore.lots.map { it.ticker }
-                    .firstOrNull { it.removeSuffix(".NS").removeSuffix("-SM") == stock.symbol } ?: "${stock.symbol}.NS"
-                val heldQty = HoldingsStore.lots.filter { it.ticker == ticker }.sumOf { it.quantity }
-                Spacer(Modifier.height(14.dp))
-                HorizontalDivider(color = Outline.copy(alpha = 0.7f))
-                Spacer(Modifier.height(12.dp))
-
-                StockDetailsTabs(
-                    ticker = ticker,
-                    symbol = stock.symbol,
-                    companyName = stock.company,
-                    heldQty = heldQty
-                )
-                Spacer(Modifier.height(12.dp))
-                RangeBar("52-week range", stock.low52, stock.high52, stock.close)
-                Spacer(Modifier.height(12.dp))
-                RangeBar("Support to resistance", stock.support, stock.resistance, stock.close)
-
-                Spacer(Modifier.height(14.dp))
-                MetricPair("MACD / Signal", "${money(stock.macdValue)} / ${money(stock.macdSignal)}",
-                    "ADX", money(stock.adx))
-                MetricPair("ATR", "${money(stock.atrPercent)}%",
-                    "Volume vs avg", "${money(stock.volumeRatio)}x")
-
-                MetricLine("EMA cross", stock.emaCross)
-                MetricLine("Relative strength", stock.relativeStrength)
-                MetricLine("1Y trend", stock.trend)
-            }
-
-            Spacer(Modifier.height(8.dp))
-            Text(
-                if (expanded) "Show less ▲" else "Details ▼",
-                modifier = Modifier.fillMaxWidth(),
-                textAlign = TextAlign.Center,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
-                color = Accent
-            )
         }
     }
 }
+
+/** Everything the daily history says about one stock. */
+@Composable
+internal fun TechnicalDetails(stock: StockSnapshot) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SectionCard {
+            SectionTitle("Trend")
+            Tag(stock.stage, stageColor(stock))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                SmaBox("vs 20D", stock.sma20Pct, Modifier.weight(1f))
+                SmaBox("vs 50D", stock.sma50Pct, Modifier.weight(1f))
+                SmaBox("vs 200D", stock.sma200Pct, Modifier.weight(1f))
+            }
+            MetricLine("EMA cross", stock.emaCross)
+            MetricLine("1Y trend", stock.trend)
+            MetricLine("Relative strength", stock.relativeStrength)
+        }
+        SectionCard {
+            SectionTitle("Momentum")
+            MetricPair("RSI daily", money(stock.rsiDaily), "RSI weekly", money(stock.rsiWeekly))
+            if (stock.rsiDaily.isFinite()) RsiGauge(stock.rsiDaily)
+            MetricPair("MACD / Signal", "${money(stock.macdValue)} / ${money(stock.macdSignal)}",
+                "ADX", money(stock.adx))
+        }
+        SectionCard {
+            SectionTitle("Levels and volume")
+            RangeBar("52-week range", stock.low52, stock.high52, stock.close)
+            RangeBar("Support to resistance", stock.support, stock.resistance, stock.close)
+            MetricPair("ATR", "${money(stock.atrPercent)}%",
+                "Volume vs avg", "${money(stock.volumeRatio)}x")
+        }
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String) =
+    Text(text, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
 
 @Composable
 private fun RsiGauge(rsi: Double) {

@@ -74,10 +74,12 @@ object Refresher {
         AppSettings.load(context)
         HoldingsStore.sync(context)
         val holdingsTickers = HoldingsStore.lots.map { it.ticker }.distinct()
+        WatchStore.load(context)
+        val wanted = (holdingsTickers + WatchStore.tickers()).distinct()
         val tickers = if (RadarPulseWidget.hasWidgets(context)) {
-            (holdingsTickers + NIFTY_TICKER).distinct()
+            (wanted + NIFTY_TICKER).distinct()
         } else {
-            holdingsTickers
+            wanted
         }
         QuoteStore.update(context, tickers, YahooFinance.fetchAll(tickers))
         PortfolioWidget.updateAll(context)
