@@ -26,6 +26,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 
+/** The one-page holdings list, switched from the top bar. */
+internal var compactView by mutableStateOf(false)
+internal var portfolioRefresh by mutableStateOf(0)
+internal var portfolioLoading by mutableStateOf(false)
+
 private enum class Order(val label: String) {
     VALUE("Value"), DAY("Day %"), TOTAL("Total %"), NAME("Name")
 }
@@ -37,8 +42,6 @@ fun PortfolioScreen() {
     var user by rememberSaveable { mutableStateOf<String?>(null) }
     var pricesOnly by rememberSaveable { mutableStateOf(false) }
     var order by rememberSaveable { mutableStateOf(Order.VALUE) }
-    var refreshCount by remember { mutableStateOf(0) }
-    var loading by remember { mutableStateOf(false) }
     val quotes = QuoteStore.quotes
     val failed = QuoteStore.failed
 
@@ -49,22 +52,22 @@ fun PortfolioScreen() {
     val activeUser = user?.takeIf { it in users }
     val activeHolder = holder?.takeIf { it in holders }
 
-    var handledTaps by remember { mutableStateOf(0) }
+    var handledTaps by remember { mutableStateOf(portfolioRefresh) }
 
     // Every 15 seconds in market hours. Outside them, only to fill missing or pre-close prices.
-    LaunchedEffect(refreshCount, tickers) {
+    LaunchedEffect(portfolioRefresh, tickers) {
         activity.repeatOnLifecycle(Lifecycle.State.STARTED) {
             var first = true
             while (true) {
-                val tapped = refreshCount > handledTaps
+                val tapped = portfolioRefresh > handledTaps
                 val missing = first && tickers.any { it !in QuoteStore.quotes }
                 if (tapped || missing || Market.needsFetch(QuoteStore.fetchedAt)) {
-                    handledTaps = refreshCount
-                    loading = true
+                    handledTaps = portfolioRefresh
+                    portfolioLoading = true
                     try {
                         Refresher.refresh(activity.applicationContext)
                     } finally {
-                        loading = false
+                        portfolioLoading = false
                     }
                 }
                 first = false
@@ -89,56 +92,35 @@ fun PortfolioScreen() {
         }
     val totalValue = rows.sumOf { it.quantity * (quotes[it.ticker]?.price ?: 0.0) }
 
+    val filters: @Composable () -> Unit = {
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            DropChip(activeUser ?: "All users", activeUser != null, listOf("All users") + users) {
+                user = if (it == 0) null else users[it - 1]
+            }
+            DropChip(activeHolder ?: "All portfolios", activeHolder != null, listOf("All portfolios") + holders) {
+                holder = if (it == 0) null else holders[it - 1]
+            }
+            DropChip("Sort: ${order.label}", false, Order.values().map { it.label }) {
+                order = Order.values()[it]
+            }
+            Pill("Prices", pricesOnly) { pricesOnly = !pricesOnly }
+        }
+    }
+
+    if (compactView) {
+        CompactPage(rows, quotes, pricesOnly, failed.toSet(), filters)
+        return
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        item {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Box(
-                    Modifier
-                        .size(7.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(if (Market.isOpen()) Positive else TextSecondary.copy(alpha = 0.6f))
-                )
-                Text(
-                    QuoteStore.timeText() +
-                            if (Market.isOpen()) " · Live" else " · Market closed",
-                    modifier = Modifier.weight(1f),
-                    fontSize = 12.sp,
-                    color = TextSecondary,
-                    maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                )
-                Pill(if (LiveService.running) "● Live on" else "Live off", LiveService.running) {
-                    if (LiveService.running || Market.isOpen()) {
-                        LiveService.toggle(activity)
-                    } else {
-                        android.widget.Toast.makeText(
-                            activity, "Market is closed", android.widget.Toast.LENGTH_SHORT
-                        ).show()
-                    }
-                }
-                Text(
-                    if (loading) "Refreshing…" else "↻ Refresh",
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(CardColor)
-                        .border(1.dp, Outline, RoundedCornerShape(50))
-                        .clickable(enabled = !loading) { refreshCount++ }
-                        .padding(horizontal = 11.dp, vertical = 5.dp),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = if (loading) TextSecondary else Accent
-                )
-            }
-        }
-
-        if (failed.isNotEmpty() && !loading) {
+        if (failed.isNotEmpty() && !portfolioLoading) {
             item {
                 Text(
                     "Couldn't fetch: ${failed.joinToString()}\n${QuoteStore.error.orEmpty()}",
@@ -153,27 +135,12 @@ fun PortfolioScreen() {
             }
         }
 
-        item {
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                DropChip(activeUser ?: "All users", activeUser != null, listOf("All users") + users) {
-                    user = if (it == 0) null else users[it - 1]
-                }
-                DropChip(activeHolder ?: "All portfolios", activeHolder != null, listOf("All portfolios") + holders) {
-                    holder = if (it == 0) null else holders[it - 1]
-                }
-                DropChip("Sort: ${order.label}", false, Order.values().map { it.label }) {
-                    order = Order.values()[it]
-                }
-                Pill("Prices only", pricesOnly) { pricesOnly = !pricesOnly }
-            }
-        }
+        item { filters() }
 
         if (!pricesOnly && rows.isNotEmpty()) {
-            item { Totals(rows, quotes) }
-            if (!hideAmounts) item { PortfolioChart(rows) }
+            item(key = "totals") { Totals(rows, quotes) }
+            // A fixed key keeps the chosen period when the error banner comes and goes.
+            if (!hideAmounts) item(key = "chart") { PortfolioChart(rows) }
         }
 
         if (rows.isEmpty()) {
@@ -430,5 +397,167 @@ private fun PositionCard(position: Position, quote: Quote?, pricesOnly: Boolean,
             }
         }
 
+    }
+}
+
+/** Invested, current, day and total P&L in a two by two grid. */
+@Composable
+private fun CompactTotals(rows: List<Position>, quotes: Map<String, Quote>) {
+    // Stocks with no price are left out, not counted as zero.
+    val priced = rows.filter { it.ticker in quotes }
+    val value = priced.sumOf { it.quantity * quotes.getValue(it.ticker).price }
+    val cost = priced.sumOf { it.invested }
+    var day = 0.0
+    var before = 0.0
+    priced.forEach { p ->
+        val q = quotes.getValue(p.ticker)
+        q.previousClose?.let {
+            day += p.quantity * (q.price - it)
+            before += p.quantity * it
+        }
+    }
+    val gain = value - cost
+    val dayPercent = if (before > 0) day / before * 100 else 0.0
+    val totalPercent = if (cost > 0) gain / cost * 100 else 0.0
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(CardColor)
+            .border(1.dp, Outline, RoundedCornerShape(12.dp))
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Line("Today", "${masked(signedRupees(day))} (${signed(dayPercent)}%)", toneOf(day), title = true)
+        HorizontalDivider(color = Outline)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Stat("Invested", masked("₹${whole(cost)}"), TextPrimary, Modifier.weight(1f))
+            Stat("Current", masked("₹${whole(value)}"), TextPrimary, Modifier.weight(1f))
+            Stat("P&L ${signed(totalPercent)}%", masked(signedRupees(gain)), toneOf(gain), Modifier.weight(1f))
+        }
+        if (priced.size < rows.size) {
+            Text("Covers ${priced.size} of ${rows.size} stocks.", fontSize = 11.sp, color = Warning)
+        }
+    }
+}
+
+/** Text at the left and right edges of one line. */
+@Composable
+private fun Line(left: String, right: String, color: Color, title: Boolean = false) {
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            left, Modifier.weight(1f), maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            fontSize = if (title) 12.sp else 10.sp, lineHeight = 14.sp,
+            fontWeight = if (title) FontWeight.Bold else FontWeight.Normal,
+            color = if (title) TextPrimary else TextSecondary
+        )
+        Text(
+            right, maxLines = 1, fontSize = if (title) 12.sp else 10.sp, lineHeight = 14.sp,
+            fontWeight = FontWeight.SemiBold, color = color
+        )
+    }
+}
+
+/** Everything on one screen: the cards share the space left, so nothing scrolls. */
+@Composable
+private fun CompactPage(
+    rows: List<Position>, quotes: Map<String, Quote>, pricesOnly: Boolean,
+    failed: Set<String>, filters: @Composable () -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxSize().padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        filters()
+        if (failed.isNotEmpty()) Text(
+            "Old or missing price: ${failed.joinToString { it.substringBefore('.') }}",
+            fontSize = 11.sp, color = Warning, maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+        )
+        if (!pricesOnly && rows.isNotEmpty()) CompactTotals(rows, quotes)
+        if (rows.isEmpty()) Text("No holdings to show.", color = TextSecondary)
+        else BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val columns = when {
+                rows.size <= 5 -> 1
+                rows.size <= 18 -> 2
+                rows.size <= 36 -> 3
+                else -> 4
+            }
+            val count = (rows.size + columns - 1) / columns
+            val height = minOf((maxHeight - 4.dp * (count - 1)) / count, 96.dp)
+            // How many text lines fit in a card at the phone's font size.
+            val line = 15f * androidx.compose.ui.platform.LocalDensity.current.fontScale
+            val lines = ((height.value - 6f) / line).toInt().coerceIn(1, 5)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                rows.chunked(columns).forEach { group ->
+                    Row(
+                        modifier = Modifier.height(height),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        group.forEach {
+                            HoldingCard(
+                                it, quotes[it.ticker], pricesOnly, it.ticker in failed, lines, columns >= 3,
+                                Modifier.weight(1f).fillMaxHeight()
+                            )
+                        }
+                        repeat(columns - group.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** One holding; smaller cards keep only the most useful lines. An amber border means an old price. */
+@Composable
+private fun HoldingCard(
+    position: Position, quote: Quote?, pricesOnly: Boolean, stale: Boolean,
+    lines: Int, narrow: Boolean, modifier: Modifier
+) {
+    val name = position.ticker.substringBefore('.').removeSuffix("-SM")
+    val change = quote?.previousClose?.let { quote.price - it }
+    val percent = quote?.previousClose?.let { (quote.price / it - 1) * 100 }
+    val current = quote?.let { position.quantity * it.price }
+    val gain = current?.let { it - position.invested }
+    val dayTone = change?.let { toneOf(it) } ?: TextSecondary
+    val gainTone = gain?.let { toneOf(it) } ?: TextSecondary
+    val price = quote?.let { "₹${money(it.price)}" } ?: "—"
+    val total = gain?.let { masked(signedRupees(it)) } ?: "—"
+    val totalPercent = gain?.let { " ${signed(it / position.invested * 100)}%" } ?: ""
+    val day = change?.let { masked(signedRupees(position.quantity * it)) } ?: "—"
+
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(CardColor)
+            .border(1.dp, if (stale) Warning else Outline, RoundedCornerShape(8.dp))
+            .clickable { StockNav.ticker = position.ticker }
+            .padding(horizontal = 6.dp),
+        verticalArrangement = Arrangement.Center
+    ) {
+        val dayPercent = percent?.let { "${signed(it)}%" } ?: "—"
+        val today = if (pricesOnly || narrow || change == null) "" else " ($dayPercent)"
+        // The top line always names the stock; small cards show its day change there.
+        Line(name, if (lines >= 3) price else dayPercent, if (lines >= 3) TextPrimary else dayTone, title = true)
+        if (pricesOnly) {
+            if (lines >= 3) Line("Today", dayPercent, dayTone)
+            else if (lines == 2) Line("Price", price, TextPrimary)
+        } else if (lines == 2) {
+            Line("Day $day", if (narrow) "" else "P&L $total", dayTone)
+        } else if (lines >= 3) {
+            Line("Today", day + today, dayTone)
+            if (lines >= 4) HorizontalDivider(color = Outline.copy(alpha = 0.6f))
+            Line("P&L", total + if (narrow) "" else totalPercent, gainTone)
+            if (lines >= 4) Line(
+                "Inv ${masked(whole(position.invested))}",
+                "Cur ${current?.let { masked(whole(it)) } ?: "—"}", TextPrimary
+            )
+            if (lines >= 5) Line(
+                if (hideAmounts) "Qty ••" else "Qty ${position.quantity}",
+                if (hideAmounts) "Avg ••" else "Avg ${money(position.averagePrice)}", TextSecondary
+            )
+        }
     }
 }

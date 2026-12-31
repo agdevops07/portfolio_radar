@@ -132,6 +132,7 @@ class MainActivity : ComponentActivity() {
         val themePrefs = getSharedPreferences("theme", Context.MODE_PRIVATE)
         darkMode = themePrefs.getBoolean("dark", true)
         hideAmounts = themePrefs.getBoolean("hide", false)
+        compactView = themePrefs.getBoolean("compact", false)
         AppSettings.load(this)
 
         setContent {
@@ -234,6 +235,19 @@ private fun AppTabs(context: Context) {
                         color = TextPrimary,
                         letterSpacing = (-0.4).sp
                     )
+                    if (tab == 0) Text(
+                        (if (Market.isOpen()) "● " else "○ ") + QuoteStore.timeText(),
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        color = if (Market.isOpen()) Positive else TextSecondary
+                    )
+                }
+                if (tab == 0) HeaderToggleChip(if (portfolioLoading) "…" else "↻", portfolioLoading) {
+                    if (!portfolioLoading) portfolioRefresh++
+                }
+                if (tab == 0) HeaderToggleChip("Compact", compactView) {
+                    compactView = !compactView
+                    prefs.edit().putBoolean("compact", compactView).apply()
                 }
                 HeaderToggleChip(if (hideAmounts) "Show ₹" else "Hide ₹", hideAmounts) {
                     hideAmounts = !hideAmounts
