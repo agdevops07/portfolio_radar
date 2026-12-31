@@ -44,7 +44,8 @@ object YahooFinance {
      * doesn't include that day yet.
      */
     private suspend fun official(ticker: String, latest: Dated): Quote {
-        if (inSession()) return latest.quote
+        // Yahoo's daily bars for indices can skip a day, which gives a wrong previous close.
+        if (inSession() || ticker.startsWith("^")) return latest.quote
         val bars = historyLimit.withPermit {
             runCatching { History.daily(ticker).bars }.getOrNull()
         } ?: return latest.quote

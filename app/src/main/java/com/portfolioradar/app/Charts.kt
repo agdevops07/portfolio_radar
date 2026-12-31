@@ -381,7 +381,7 @@ fun PortfolioChart(rows: List<Position>) {
     var loaded by remember { mutableStateOf(ChartData()) }
     val held = rows.map { it.ticker to it.quantity }.sortedBy { it.first }
 
-    LaunchedEffect(held, span, showNifty) {
+    LaunchedEffect(held, span, showNifty, QuoteStore.quotes["^NSEI"]?.previousClose) {
         loaded = ChartData()
         var (results, niftyPoints) = coroutineScope {
             val holdingsDeferred = held.map { (ticker, quantity) ->
@@ -531,8 +531,12 @@ fun PortfolioChart(rows: List<Position>) {
 private fun atLivePrices(data: ChartData, held: List<Pair<String, Int>>): ChartData {
     if (data.values.size < 2) return data
     val quotes = QuoteStore.quotes
-    if (held.any { it.first !in quotes }) return data
-    val value = held.sumOf { it.second * quotes.getValue(it.first).price }
+    val values = if (held.all { it.first in quotes }) {
+        data.values.dropLast(1) + held.sumOf { it.second * quotes.getValue(it.first).price }
+    } else {
+        data.values
+    }
+    // Nifty ends at its own day change, whether or not every holding has a price.
     val index = quotes["^NSEI"]
     val previous = index?.previousClose
     val overlay = if (index != null && previous != null && data.overlay.isNotEmpty()) {
@@ -541,7 +545,7 @@ private fun atLivePrices(data: ChartData, held: List<Pair<String, Int>>): ChartD
         data.overlay
     }
     return ChartData(
-        values = data.values.dropLast(1) + value,
+        values = values,
         overlay = overlay,
         overlayLabel = data.overlayLabel,
         note = data.note,

@@ -76,11 +76,8 @@ object Refresher {
         val holdingsTickers = HoldingsStore.lots.map { it.ticker }.distinct()
         WatchStore.load(context)
         val wanted = (holdingsTickers + WatchStore.tickers()).distinct()
-        val tickers = if (RadarPulseWidget.hasWidgets(context)) {
-            (wanted + NIFTY_TICKER).distinct()
-        } else {
-            wanted
-        }
+        // Nifty is always fetched: the portfolio chart compares against it.
+        val tickers = (wanted + NIFTY_TICKER).distinct()
         QuoteStore.update(context, tickers, YahooFinance.fetchAll(tickers))
         PortfolioWidget.updateAll(context)
         // An alert problem must never break a price refresh.
