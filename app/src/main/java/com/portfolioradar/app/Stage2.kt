@@ -28,9 +28,14 @@ object Stage2 {
     suspend fun scan(
         context: Context,
         size: CapSize,
+        limit: Int,
         progress: (done: Int, total: Int, found: List<Stage2Stock>) -> Unit
     ): List<Stage2Stock> {
-        val candidates = MarketData.stageCandidates(size)
+        val candidates = MarketData.stageCandidates(size).let { all ->
+            // Your holdings are always checked, however small.
+            val held = HoldingsStore.lots.map { it.ticker }.toSet()
+            all.filterIndexed { i, stock -> i < limit || MarketData.yahooTicker(stock.symbol) in held }
+        }
         val prefs = context.getSharedPreferences("stage2", Context.MODE_PRIVATE)
         val today = (System.currentTimeMillis() + 19_800_000) / 86_400_000
         val found = mutableListOf<Stage2Stock>()

@@ -109,11 +109,6 @@ fun PortfolioScreen() {
         }
     }
 
-    if (compactView) {
-        CompactPage(rows, quotes, failed.toSet(), filters)
-        return
-    }
-
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
@@ -135,7 +130,7 @@ fun PortfolioScreen() {
         }
 
         item { filters() }
-        item { Segments(listOf("Holdings", "Insights"), view, { it }) { view = it } }
+        item { Segments(listOf("Holdings", "Insights", "Signals", "News", "Filings"), view, { it }) { view = it } }
 
         if (rows.isNotEmpty() && view == "Insights") {
             item(key = "insights") {
@@ -143,6 +138,14 @@ fun PortfolioScreen() {
                     (activeHolder == null || it.holder == activeHolder) && (activeUser == null || it.user == activeUser)
                 })
             }
+        }
+
+        if (view == "Signals") {
+            item(key = view) { PortfolioSignals(rows.map { it.ticker }) }
+        }
+
+        if (view == "News" || view == "Filings") {
+            item(key = view) { StockFeed(rows.map { it.ticker }, view == "Filings") }
         }
 
         if (rows.isNotEmpty() && view == "Holdings") {

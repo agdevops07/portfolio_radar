@@ -2,6 +2,12 @@ package com.portfolioradar.app
 
 import android.content.Context
 import android.os.Bundle
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.shape.CircleShape
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -51,11 +57,11 @@ internal var darkMode by mutableStateOf(true)
 internal var hideAmounts by mutableStateOf(false)
 internal fun masked(text: String): String = if (hideAmounts) "₹••••" else text
 
-internal val Background: Color get() = if (darkMode) Color(0xFF0A0D12) else Color(0xFFF6F7FA)
-internal val CardColor: Color get() = if (darkMode) Color(0xFF121720) else Color(0xFFFFFFFF)
-internal val InsetColor: Color get() = if (darkMode) Color(0xFF1A2130) else Color(0xFFEEF1F6)
-internal val Outline: Color get() = if (darkMode) Color(0xFF263042) else Color(0xFFE2E7F0)
-internal val Accent: Color get() = if (darkMode) Color(0xFF60A5FA) else Color(0xFF2563EB)
+internal val Background: Color get() = Color(shades.background)
+internal val CardColor: Color get() = Color(shades.card)
+internal val InsetColor: Color get() = Color(shades.inset)
+internal val Outline: Color get() = Color(shades.outline)
+internal val Accent: Color get() = Color(shades.accent)
 internal val Positive: Color get() =
     if (AppSettings.colorBlind) Color(if (darkMode) 0xFF38BDF8 else 0xFF0369A1)
     else if (darkMode) Color(0xFF22C55E) else Color(0xFF059669)
@@ -133,7 +139,10 @@ class MainActivity : ComponentActivity() {
         darkMode = themePrefs.getBoolean("dark", true)
         hideAmounts = themePrefs.getBoolean("hide", false)
         compactView = themePrefs.getBoolean("compact", false)
+        colorTheme = ColorTheme.values().firstOrNull { it.name == themePrefs.getString("color", null) }
+            ?: ColorTheme.OCEAN
         AppSettings.load(this)
+        if (savedInstanceState == null) Freshness.reset()
 
         setContent {
             SideEffect {
@@ -176,7 +185,12 @@ class MainActivity : ComponentActivity() {
                 )
             ) {
                 Surface(modifier = Modifier.fillMaxSize(), color = Background) {
-                    AppTabs(this@MainActivity)
+                    // Compact draws every page a size smaller, so more fits and nothing is squeezed.
+                    val normal = LocalDensity.current
+                    val density = if (compactView) Density(normal.density * 0.85f, normal.fontScale) else normal
+                    CompositionLocalProvider(LocalDensity provides density) {
+                        AppTabs(this@MainActivity)
+                    }
                 }
             }
         }
@@ -196,11 +210,11 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private val TAB_TITLES = listOf("Portfolio", "Radar", "Settings", "Watch", "Market")
+private val TAB_TITLES = listOf("Portfolio", "Radar", "Settings", "Watch", "Home", "Scans")
 
 @Composable
 private fun AppTabs(context: Context) {
-    var tab by rememberSaveable { mutableStateOf(0) }
+    var tab by rememberSaveable { mutableStateOf(4) }
     LaunchedEffect(pendingTab) {
         pendingTab?.let {
             StockNav.ticker = null
@@ -212,7 +226,7 @@ private fun AppTabs(context: Context) {
     val saved = rememberSaveableStateHolder()
     val prefs = context.getSharedPreferences("theme", Context.MODE_PRIVATE)
 
-    BackHandler(enabled = tab != 0) { tab = 0 }
+    BackHandler(enabled = tab != 4) { tab = 4 }
 
     Column(modifier = Modifier.fillMaxSize()) {
         if (StockNav.ticker != null || StockNav.subPage) {
@@ -245,15 +259,16 @@ private fun AppTabs(context: Context) {
                 if (tab == 0) HeaderToggleChip(if (portfolioLoading) "…" else "↻", portfolioLoading) {
                     if (!portfolioLoading) portfolioRefresh++
                 }
-                if (tab == 0 || tab == 1) HeaderToggleChip("Compact", compactView) {
+                HeaderIcon("compact", compactView, "Compact view") {
                     compactView = !compactView
                     prefs.edit().putBoolean("compact", compactView).apply()
                 }
-                HeaderToggleChip(if (hideAmounts) "Show ₹" else "Hide ₹", hideAmounts) {
+                HeaderIcon("eye", hideAmounts, if (hideAmounts) "Show amounts" else "Hide amounts") {
                     hideAmounts = !hideAmounts
                     prefs.edit().putBoolean("hide", hideAmounts).apply()
                     PortfolioWidget.updateAll(context)
                 }
+                HeaderIcon("gear", tab == 2, "Settings") { tab = 2 }
             }
         }
         HorizontalDivider(color = Outline.copy(alpha = 0.7f))
@@ -264,7 +279,8 @@ private fun AppTabs(context: Context) {
                     0 -> PortfolioScreen()
                     1 -> Dashboard(context)
                     3 -> WatchScreen()
-                    4 -> MarketScreen()
+                    4 -> MarketScreen { tab = 0 }
+                    5 -> ScansScreen()
                     else -> SettingsScreen()
                 }
             }
@@ -274,7 +290,7 @@ private fun AppTabs(context: Context) {
             containerColor = CardColor,
             tonalElevation = 0.dp
         ) {
-            listOf(0, 1, 4, 3, 2).forEach { index ->
+            listOf(4, 0, 1, 5, 3).forEach { index ->
                 val title = TAB_TITLES[index]
                 NavigationBarItem(
                     selected = tab == index,
@@ -318,6 +334,53 @@ private fun HeaderToggleChip(label: String, active: Boolean, onClick: () -> Unit
     )
 }
 
+/** A round header button with a drawn symbol. */
+@Composable
+private fun HeaderIcon(kind: String, active: Boolean, label: String, onClick: () -> Unit) {
+    val color = if (active) Accent else TextSecondary
+    Box(
+        Modifier.size(36.dp).clip(CircleShape)
+            .background(if (active) Accent.copy(alpha = 0.16f) else CardColor)
+            .border(1.dp, if (active) Accent else Outline, CircleShape)
+            .clickable(onClickLabel = label, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(Modifier.size(19.dp)) {
+            val w = 1.7.dp.toPx()
+            val line = Stroke(w, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            when (kind) {
+                "eye" -> {
+                    drawOval(color, Offset(w / 2, size.height * 0.22f),
+                        androidx.compose.ui.geometry.Size(size.width - w, size.height * 0.56f), style = line)
+                    drawCircle(color, size.minDimension * 0.13f, center)
+                    // Struck through while amounts are hidden.
+                    if (active) drawLine(color, Offset(w, size.height - w), Offset(size.width - w, w), w)
+                }
+                "compact" -> listOf(0.1f, 0.56f).forEach { x ->
+                    listOf(0.1f, 0.56f).forEach { y ->
+                        drawRect(color, Offset(size.width * x, size.height * y),
+                            androidx.compose.ui.geometry.Size(size.width * 0.34f, size.height * 0.34f), style = line)
+                    }
+                }
+                else -> {
+                    drawCircle(color, size.minDimension * 0.28f, center, style = line)
+                    drawCircle(color, size.minDimension * 0.08f, center)
+                    for (i in 0 until 8) {
+                        val angle = Math.PI / 4 * i
+                        val x = kotlin.math.cos(angle).toFloat()
+                        val y = kotlin.math.sin(angle).toFloat()
+                        val inner = size.minDimension * 0.32f
+                        val outer = size.minDimension * 0.47f
+                        drawLine(color, center + Offset(x * inner, y * inner),
+                            center + Offset(x * outer, y * outer), w * 1.3f)
+                    }
+                }
+            }
+        }
+    }
+}
+
 /** Drawn here so no icon library is needed. */
 @Composable
 private fun TabIcon(index: Int) {
@@ -350,6 +413,12 @@ private fun TabIcon(index: Int) {
                     color, Offset(size.width * x, size.height - w), Offset(size.width * x, size.height * top),
                     w * 1.4f, cap = androidx.compose.ui.graphics.StrokeCap.Round
                 )
+            }
+            5 -> {
+                // A magnifier, for scans.
+                drawCircle(color, size.minDimension * 0.3f, Offset(size.width * 0.42f, size.height * 0.42f), style = line)
+                drawLine(color, Offset(size.width * 0.64f, size.height * 0.64f),
+                    Offset(size.width - w, size.height - w), w, cap = androidx.compose.ui.graphics.StrokeCap.Round)
             }
             else -> listOf(0.26f to 0.65f, 0.5f to 0.35f, 0.74f to 0.55f).forEach { (it, knob) ->
                 drawCircle(color, 2.6.dp.toPx(), Offset(size.width * knob, size.height * it))
@@ -496,9 +565,7 @@ fun Dashboard(context: Context) {
         }
     }
 
-    if (compactView) {
-        CompactRadar(visible, live, filter, { live = it }, { filter = it })
-    } else LazyColumn(
+    LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)

@@ -44,7 +44,7 @@ private fun sizeName(cap: Double) = when {
 @Composable
 fun PortfolioInsights(rows: List<Position>, quotes: Map<String, Quote>, lots: List<Lot>) {
     var split by rememberSaveable { mutableStateOf("Stock") }
-    var period by rememberSaveable { mutableStateOf("Total") }
+    var period by rememberSaveable { mutableStateOf("Today") }
     var sort by rememberSaveable { mutableStateOf(1) }
     var descending by rememberSaveable { mutableStateOf(true) }
     var profiles by remember { mutableStateOf<Map<String, Pair<Double, String>>>(emptyMap()) }
@@ -83,6 +83,33 @@ fun PortfolioInsights(rows: List<Position>, quotes: Map<String, Quote>, lots: Li
             Fact("In profit", "${holdings.count { it.gain > 0 }} of ${holdings.size}", Modifier.weight(1f))
         }
 
+        Panel("Today") {
+            val moves = holdings.sortedByDescending { it.dayPercent }
+            Text("${moves.count { it.dayPercent > 0 }} up · ${moves.count { it.dayPercent < 0 }} down",
+                fontSize = 12.sp, color = TextSecondary)
+            listOf("Best" to moves.first(), "Worst" to moves.last()).forEach { (label, h) ->
+                Row(Modifier.fillMaxWidth().clickable { StockNav.ticker = h.ticker }) {
+                    Text("$label  ", fontSize = 12.sp, color = TextSecondary)
+                    Text(shortName(h.ticker), fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                        color = TextPrimary, modifier = Modifier.weight(1f))
+                    Text("${signed(h.dayPercent)}%", fontSize = 12.sp, color = toneOf(h.dayPercent))
+                }
+            }
+        }
+
+        Panel("Profit and loss by stock") {
+            Segments(listOf("Today", "Total"), period, { it }) { period = it }
+            val today = period == "Today"
+            val bars = holdings.sortedByDescending { if (today) it.day else it.gain }
+            val largest = bars.maxOf { abs(if (today) it.day else it.gain) }.coerceAtLeast(1.0)
+            bars.forEach { h ->
+                val amount = if (today) h.day else h.gain
+                val percent = if (today) h.dayPercent else h.gainPercent
+                ValueBar(shortName(h.ticker), (abs(amount) / largest).toFloat(), toneOf(amount),
+                    if (hideAmounts) "${signed(percent)}%" else signedRupees(amount)) { StockNav.ticker = h.ticker }
+            }
+        }
+
         Panel("Allocation") {
             val owners = lots.map { it.user }.distinct()
             val choices = listOf("Stock", "Sector", "Size", "Portfolio") +
@@ -103,19 +130,6 @@ fun PortfolioInsights(rows: List<Position>, quotes: Map<String, Quote>, lots: Li
             Donut(shown)
             if (failed && (split == "Sector" || split == "Size")) {
                 Text("Couldn't load company details.", fontSize = 11.sp, color = Warning)
-            }
-        }
-
-        Panel("Profit and loss by stock") {
-            Segments(listOf("Total", "Today"), period, { it }) { period = it }
-            val today = period == "Today"
-            val bars = holdings.sortedByDescending { if (today) it.day else it.gain }
-            val largest = bars.maxOf { abs(if (today) it.day else it.gain) }.coerceAtLeast(1.0)
-            bars.forEach { h ->
-                val amount = if (today) h.day else h.gain
-                val percent = if (today) h.dayPercent else h.gainPercent
-                ValueBar(shortName(h.ticker), (abs(amount) / largest).toFloat(), toneOf(amount),
-                    if (hideAmounts) "${signed(percent)}%" else signedRupees(amount)) { StockNav.ticker = h.ticker }
             }
         }
 

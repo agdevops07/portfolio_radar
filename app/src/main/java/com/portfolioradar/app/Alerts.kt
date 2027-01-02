@@ -28,6 +28,7 @@ object Alerts {
         checkOwn(context, prefs, today)
         checkVolume(context, prefs, today)
         if (!AppSettings.alertsOn) return
+        checkScans(context, prefs, today)
 
         for (ticker in HoldingsStore.lots.map { it.ticker }.distinct()) {
             // Skip prices that failed to refresh: they may be from an earlier day.
@@ -67,6 +68,24 @@ object Alerts {
                     "Price ₹${money(quote.price)}, average ₹${money(average)}"
                 )
                 prefs.edit().putLong("below_$ticker", today).apply()
+            }
+        }
+    }
+
+    /** Tells you when one of your stocks comes under a bullish or bearish scan. */
+    private suspend fun checkScans(context: Context, prefs: android.content.SharedPreferences, today: Long) {
+        ScanStore.scanMine(context)
+        for (ticker in ScanStore.mine()) {
+            val hit = ScanStore.hits[ticker] ?: continue
+            for ((side, scans) in listOf("Bullish" to hit.bullish, "Bearish" to hit.bearish)) {
+                val fresh = scans.filter { it.group != ScanGroup.CANDLE && prefs.getLong("scan_${ticker}_${it.name}", 0) != today }
+                if (fresh.isEmpty()) continue
+                notify(
+                    context, "scan_${side}_$ticker",
+                    "${shortName(ticker)}: $side signal",
+                    fresh.joinToString { it.label } + " · ₹${money(hit.price)}"
+                )
+                fresh.forEach { prefs.edit().putLong("scan_${ticker}_${it.name}", today).apply() }
             }
         }
     }

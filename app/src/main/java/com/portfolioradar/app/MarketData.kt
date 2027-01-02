@@ -55,6 +55,9 @@ class Filing(
 
 fun shortName(ticker: String): String = ticker.substringBefore('.').removeSuffix("-SM")
 
+/** More than NSE lists, so a screen with this limit returns everything. */
+const val EVERY_STOCK = 5000
+
 /** Network data for the Market screen. */
 object MarketData {
     private const val AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
@@ -125,10 +128,15 @@ object MarketData {
             kind == MoverKind.LOSERS, limit)
     }
 
+    /** The most traded stocks in a size band. */
+    suspend fun universe(size: CapSize): List<Mover> = withContext(Dispatchers.IO) {
+        scanStocks(size, emptyList(), "Value.Traded", false, EVERY_STOCK)
+    }
+
     /** Stocks that pass today's Stage 2 price test, largest first. */
     suspend fun stageCandidates(size: CapSize): List<Mover> = withContext(Dispatchers.IO) {
         scanStocks(size, listOf(rule("close", "egreater", "SMA200"), rule("SMA50", "egreater", "SMA200")),
-            "market_cap_basic", false, 800)
+            "market_cap_basic", false, EVERY_STOCK)
     }
 
     private val profileCache = ConcurrentHashMap<String, Pair<Double, String>>()

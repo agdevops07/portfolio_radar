@@ -49,167 +49,114 @@ private const val VIX = "^INDIAVIX"
 
 /** Keeps the last results, so coming back to the tab shows them at once. */
 private object Last {
-    var quotes: Map<String, Quote> = emptyMap()
-    var movers: Map<String, List<Mover>> = emptyMap()
-    var stockNews: Map<String, List<Pair<String, NewsItem>>> = emptyMap()
-    var filings: Map<String, List<Filing>> = emptyMap()
+    var quotes by mutableStateOf(mapOf<String, Quote>())
+    var movers by mutableStateOf(mapOf<String, List<Mover>>())
+    var news by mutableStateOf(mapOf<NewsTopic, List<NewsItem>>())
 }
 
 private fun changeOf(quote: Quote?): Double? =
     quote?.previousClose?.takeIf { it > 0 }?.let { (quote.price / it - 1) * 100 }
 
 @Composable
-fun MarketScreen() {
+fun MarketScreen(onPortfolio: () -> Unit) {
     val activity = LocalContext.current as ComponentActivity
-    var tab by rememberSaveable { mutableStateOf("Pulse") }
+    var tab by rememberSaveable { mutableStateOf("Overview") }
     var kind by rememberSaveable { mutableStateOf(MoverKind.GAINERS) }
     var size by rememberSaveable { mutableStateOf(CapSize.SMALL_MICRO) }
     var topic by rememberSaveable { mutableStateOf(NewsTopic.MARKETS) }
-    var scope by rememberSaveable { mutableStateOf("Portfolio") }
-    var keyOnly by rememberSaveable { mutableStateOf(false) }
-    var taps by remember { mutableStateOf(0) }
-    var handled by remember { mutableStateOf(0) }
-    var loading by remember { mutableStateOf(false) }
     var limit by rememberSaveable { mutableStateOf(50) }
     var sort by rememberSaveable { mutableStateOf(-1) }
     var descending by rememberSaveable { mutableStateOf(true) }
-    var freshOnly by rememberSaveable { mutableStateOf(true) }
-    var stage by remember { mutableStateOf(mapOf<CapSize, List<Stage2Stock>>()) }
-    var progress by remember { mutableStateOf("") }
+    var taps by remember { mutableStateOf(0) }
+    var handled by remember { mutableStateOf(0) }
+    var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
-    var updated by remember { mutableStateOf("") }
-    var quotes by remember { mutableStateOf(Last.quotes) }
-    var movers by remember { mutableStateOf(Last.movers) }
-    var topicNews by remember { mutableStateOf(mapOf<NewsTopic, List<NewsItem>>()) }
-    var stockNews by remember { mutableStateOf(Last.stockNews) }
-    var filings by remember { mutableStateOf(Last.filings) }
-
-    val held = HoldingsStore.lots.map { it.ticker }.distinct()
-    val watched = WatchStore.tickers().filter { it !in held }
-    val mine = if (scope == "Portfolio") held else watched
     val moverKey = "$kind $size"
 
-    LaunchedEffect(tab, kind, size, topic, scope, taps, mine, limit) {
-        val force = taps != handled
+    LaunchedEffect(tab, kind, size, topic, limit, taps) {
+        var force = taps != handled
         handled = taps
         error = ""
+        loading = false
+        val key = when (tab) { "Overview" -> "pulse"; "Movers" -> "$moverKey $limit"; else -> "news $topic" }
         activity.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                loading = true
-                try {
-                    when (tab) {
-                        "Pulse" -> {
-                            val wanted = (headline + smaller + sectors + world).map { it.first } + VIX + held
-                            quotes = quotes + YahooFinance.fetchAll(wanted).quotes
-                            Last.quotes = quotes
-                        }
-                        "Movers" -> {
-                            movers = movers + (moverKey to MarketData.movers(kind, size, limit))
-                            Last.movers = movers
-                        }
-                        "Stage 2" -> {
-                            val result = Stage2.scan(activity.applicationContext, size) { done, total, found ->
-                                progress = if (done < total) "Checking $done of $total…" else ""
-                                stage = stage + (size to found)
+                if (Freshness.due(key, force)) {
+                    loading = true
+                    try {
+                        when (tab) {
+                            "Overview" -> {
+                                val wanted = (headline + smaller + sectors + world).map { it.first } + VIX
+                                val result = YahooFinance.fetchAll(wanted)
+                                check(result.quotes.isNotEmpty()) { result.error ?: "No prices" }
+                                Last.quotes = Last.quotes + result.quotes
                             }
-                            stage = stage + (size to result)
-                            progress = ""
+                            "Movers" -> Last.movers = Last.movers +
+                                    (moverKey to MarketData.movers(kind, size, limit))
+                            else -> Last.news = Last.news + (topic to MarketData.news(topic, force))
                         }
-                        "News" -> topicNews = topicNews + (topic to MarketData.news(topic, force))
-                        "My news" -> {
-                            stockNews = stockNews + (scope to MarketData.stockNews(mine))
-                            Last.stockNews = stockNews
-                        }
-                        else -> {
-                            filings = filings + (scope to MarketData.filings(mine, force))
-                            Last.filings = filings
-                        }
+                        Freshness.done(key)
+                        error = ""
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        error = "Couldn't load: ${e.message}"
                     }
-                    error = ""
-                    updated = SimpleDateFormat("HH:mm", Locale.US).format(Date())
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    error = "Couldn't load: ${e.message}"
+                    loading = false
+                    force = false
                 }
-                loading = false
-                if (!Market.isOpen()) break
-                delay(if (tab == "Pulse" || tab == "Movers") 60_000L else 10 * 60_000L)
+                delay(60_000)
             }
         }
     }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        Row(Modifier.padding(top = 12.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Market", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    val open = Market.isOpen()
-                    Box(Modifier.size(7.dp).clip(CircleShape).background(if (open) Positive else TextSecondary))
-                    Text(
-                        "  ${if (open) "Live" else "Closed"}" + if (updated.isEmpty()) "" else " · updated $updated",
-                        fontSize = 11.sp, color = TextSecondary
-                    )
-                }
-            }
-            Pill("↻", false) { taps++ }
-        }
-        Segments(listOf("Pulse", "Movers", "Stage 2", "My news", "Filings", "News"), tab, { it }) {
+        RefreshBar(loading, "") { taps++ }
+        Segments(listOf("Overview", "Movers", "News"), tab, { it }) {
             tab = it
             sort = -1
         }
-        Box(Modifier.padding(vertical = 4.dp).height(2.dp).fillMaxWidth()) {
-            if (loading) LinearProgressIndicator(Modifier.fillMaxSize(), color = Accent, trackColor = InsetColor)
+        if (tab == "Movers") {
+            Spacer(Modifier.height(6.dp))
+            Segments(MoverKind.values().toList(), kind, { it.label }) {
+                kind = it
+                limit = 50
+                sort = -1
+            }
+            Spacer(Modifier.height(6.dp))
+            Segments(CapSize.values().toList(), size, { it.label }) { size = it }
         }
-
-        when (tab) {
-            "Movers" -> {
-                Segments(MoverKind.values().toList(), kind, { it.label }) {
-                    kind = it
-                    limit = 50
-                    sort = -1
-                }
-                Spacer(Modifier.height(6.dp))
-                Segments(CapSize.values().toList(), size, { it.label }) { size = it }
-            }
-            "Stage 2" -> {
-                Segments(listOf(true, false), freshOnly, { if (it) "Entered in 30 sessions" else "All in Stage 2" }) { freshOnly = it }
-                Spacer(Modifier.height(6.dp))
-                Segments(CapSize.values().toList(), size, { it.label }) { size = it }
-                if (progress.isNotEmpty()) Note(progress)
-            }
-            "News" -> Segments(NewsTopic.values().toList(), topic, { it.label }) { topic = it }
-            "My news" -> Segments(listOf("Portfolio", "Watchlist"), scope, { it }) { scope = it }
-            "Filings" -> {
-                Segments(listOf("Portfolio", "Watchlist"), scope, { it }) { scope = it }
-                Spacer(Modifier.height(6.dp))
-                Segments(listOf(false, true), keyOnly, { if (it) "Key only" else "All filings" }) { keyOnly = it }
-            }
+        if (tab == "News") {
+            Spacer(Modifier.height(6.dp))
+            Segments(NewsTopic.values().toList(), topic, { it.label }) { topic = it }
         }
         if (error.isNotEmpty()) {
             Text(error, fontSize = 12.sp, color = Warning, modifier = Modifier.padding(top = 6.dp))
         }
 
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(top = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(if (tab == "Movers" || tab == "Stage 2") 0.dp else 8.dp),
+            modifier = Modifier.fillMaxSize().padding(top = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(if (tab == "Movers") 0.dp else 10.dp),
             contentPadding = PaddingValues(bottom = 16.dp)
         ) {
             when (tab) {
-                "Pulse" -> {
-                    item { Indices(smaller, quotes) }
+                "Overview" -> {
+                    val quotes = Last.quotes
+                    item { PortfolioCard(onPortfolio) }
+                    item { Title("Benchmarks") }
                     item { Indices(headline, quotes) }
+                    item { Title("Small and micro caps") }
+                    item { Indices(smaller, quotes) }
                     item { Mood(changeOf(quotes[VIX]), quotes[VIX]?.price) }
-                    item { MyDay(held, quotes) }
-                    item { Title("Sectors today") }
+                    item { Title("Sectors") }
                     item { Heatmap(quotes) }
-                    item { Title("Global cues") }
+                    item { Title("Global") }
                     item { World(quotes) }
-                    item { Note("Prices from Yahoo Finance and may be delayed.") }
+                    item { Note("Yahoo Finance. Prices may be delayed.") }
                 }
                 "Movers" -> {
-                    val list = movers[moverKey].orEmpty()
-                    // -1 keeps the order the screener sent, which is the ranking itself.
+                    val list = Last.movers[moverKey].orEmpty()
+                    // -1 keeps the screener's own ranking.
                     val sorted = when (sort) {
                         0 -> list.sortedBy { it.symbol }
                         1 -> list.sortedBy { it.cap }
@@ -217,7 +164,7 @@ fun MarketScreen() {
                         3 -> list.sortedBy { it.change }
                         else -> list
                     }.let { if (sort >= 0 && descending) it.reversed() else it }
-                    if (list.isEmpty() && !loading) item { Note("Nothing to show right now.") }
+                    if (list.isEmpty()) item { Note(if (loading) "Loading…" else "Nothing to show. Tap Refresh.") }
                     else item {
                         TableHeader(listOf("Stock", "M.Cap", "Price", "Change"), sort, descending) {
                             if (sort == it) descending = !descending else { sort = it; descending = it != 0 }
@@ -243,60 +190,36 @@ fun MarketScreen() {
                     }
                     item { Note("TradingView public screener, NSE. May be delayed.") }
                 }
-                "Stage 2" -> {
-                    val list = stage[size].orEmpty().filter { !freshOnly || it.sessions <= 30 }
-                    val sorted = when (sort) {
-                        0 -> list.sortedBy { it.stock.symbol }
-                        1 -> list.sortedBy { it.stock.cap }
-                        2 -> list.sortedBy { it.stock.change }
-                        3 -> list.sortedBy { it.sessions }
-                        // Newest entries first until a column is picked.
-                        else -> list.sortedBy { it.sessions }
-                    }.let { if (sort >= 0 && descending) it.reversed() else it }
-                    if (list.isEmpty() && !loading) item { Note("No stocks found.") }
-                    else item {
-                        TableHeader(listOf("Stock", "M.Cap", "Price", "Since"), sort, descending) {
-                            if (sort == it) descending = !descending else { sort = it; descending = it == 1 || it == 2 }
-                        }
-                    }
-                    items(sorted) { entry ->
-                        val stock = entry.stock
-                        TableRow(
-                            listOf(
-                                GridCell(stock.symbol, stock.company),
-                                GridCell(capText(stock.cap)),
-                                GridCell("₹${money(stock.price)}", "${signed(stock.change)}%",
-                                    subColor = toneOf(stock.change)),
-                                GridCell("${entry.sessions}d",
-                                    SimpleDateFormat("d MMM yy", Locale.US).format(Date(entry.sinceMs)))
-                            )
-                        ) { StockNav.ticker = MarketData.yahooTicker(stock.symbol) }
-                    }
-                    item {
-                        Note("${list.size} stocks. Price and 50-day average above a rising 200-day average, " +
-                                "counted in trading sessions. Checks up to 800 candidates, largest first.")
-                    }
-                }
-                "News" -> {
-                    val list = topicNews[topic].orEmpty()
+                else -> {
+                    val list = Last.news[topic].orEmpty()
                     if (list.isEmpty() && !loading) item { Note("No news found.") }
                     itemsIndexed(list) { index, news -> NewsRow(news, null, index == 0) }
                 }
-                "My news" -> {
-                    val list = stockNews[scope].orEmpty()
-                    if (mine.isEmpty()) item { Note("Your ${scope.lowercase()} is empty.") }
-                    else if (list.isEmpty() && !loading) item { Note("No recent news found.") }
-                    items(list.take(60)) { NewsRow(it.second, it.first, false) }
-                }
-                else -> {
-                    val list = filings[scope].orEmpty().filter { !keyOnly || it.important }
-                    if (mine.isEmpty()) item { Note("Your ${scope.lowercase()} is empty.") }
-                    else if (list.isEmpty() && !loading) item { Note("No filings found.") }
-                    items(list.take(80)) { FilingRow(it) }
-                    item { Note("NSE announcements, with Screener.in for BSE and as a backup.") }
-                }
             }
         }
+    }
+}
+
+/** Last update time, pause switch and manual refresh. */
+@Composable
+internal fun RefreshBar(loading: Boolean, status: String, onRefresh: () -> Unit) {
+    val context = LocalContext.current
+    val paused = AppSettings.marketMinutes == 0
+    Row(
+        Modifier.padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        val text = status.ifEmpty {
+            (if (Market.isOpen()) "Market open" else "Market closed") +
+                    if (Freshness.updated.isEmpty()) "" else " · updated ${Freshness.updated}"
+        }
+        Text(text, fontSize = 11.sp, color = TextSecondary, modifier = Modifier.weight(1f))
+        Pill(if (paused) "Paused" else "Auto ${AppSettings.marketMinutes}m", paused) {
+            AppSettings.marketMinutes = if (paused) 30 else 0
+            AppSettings.save(context)
+        }
+        Pill(if (loading) "…" else "↻ Refresh", loading) { onRefresh() }
     }
 }
 
@@ -392,36 +315,6 @@ private fun Mood(vixChange: Double?, vix: Double?) {
 }
 
 @Composable
-private fun MyDay(held: List<String>, quotes: Map<String, Quote>) {
-    val moves = held.mapNotNull { ticker -> changeOf(quotes[ticker])?.let { ticker to it } }
-        .sortedByDescending { it.second }
-    if (moves.isEmpty()) return
-    val up = moves.count { it.second > 0 }
-    val down = moves.count { it.second < 0 }
-    Tile {
-        Text("Your stocks today", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
-        Row(
-            Modifier.padding(vertical = 8.dp).fillMaxWidth().height(8.dp).clip(CircleShape)
-                .background(InsetColor)
-        ) {
-            if (up > 0) Box(Modifier.weight(up.toFloat()).fillMaxHeight().background(toneOf(1.0)))
-            val flat = moves.size - up - down
-            if (flat > 0) Spacer(Modifier.weight(flat.toFloat()))
-            if (down > 0) Box(Modifier.weight(down.toFloat()).fillMaxHeight().background(toneOf(-1.0)))
-        }
-        Note("$up up · $down down")
-        listOf("Best" to moves.first(), "Worst" to moves.last()).forEach { (label, move) ->
-            Row(Modifier.fillMaxWidth().clickable { StockNav.ticker = move.first }.padding(top = 8.dp)) {
-                Text("$label  ", fontSize = 12.sp, color = TextSecondary)
-                Text(shortName(move.first), fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                    color = TextPrimary, modifier = Modifier.weight(1f))
-                Text("${signed(move.second)}%", fontSize = 12.sp, color = toneOf(move.second))
-            }
-        }
-    }
-}
-
-@Composable
 private fun Heatmap(quotes: Map<String, Quote>) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         sectors.chunked(4).forEach { row ->
@@ -458,51 +351,6 @@ private fun World(quotes: Map<String, Quote>) {
                     color = change?.let { toneOf(it) } ?: TextSecondary,
                     textAlign = TextAlign.End, modifier = Modifier.width(64.dp))
             }
-        }
-    }
-}
-
-@Composable
-private fun NewsRow(news: NewsItem, ticker: String?, lead: Boolean) {
-    val links = LocalUriHandler.current
-    Tile(Modifier.fillMaxWidth().clickable { runCatching { links.openUri(news.link) } }) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (ticker != null) {
-                Box(Modifier.clickable { StockNav.ticker = ticker }) { Badge(shortName(ticker), Accent) }
-                Spacer(Modifier.width(8.dp))
-            } else if (lead) {
-                Badge("Latest", Warning)
-                Spacer(Modifier.width(8.dp))
-            }
-            Note("${news.source} · ${news.ageText}")
-        }
-        Text(
-            news.title, color = TextPrimary, modifier = Modifier.padding(top = 5.dp),
-            fontSize = if (lead) 16.sp else 13.sp, lineHeight = if (lead) 21.sp else 18.sp,
-            fontWeight = if (lead) FontWeight.Bold else FontWeight.Medium,
-            maxLines = 3, overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
-private fun FilingRow(filing: Filing) {
-    val links = LocalUriHandler.current
-    Tile(Modifier.fillMaxWidth().clickable { runCatching { links.openUri(filing.link) } }) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.clickable { StockNav.ticker = filing.ticker }) {
-                Badge(shortName(filing.ticker), Accent)
-            }
-            Spacer(Modifier.width(6.dp))
-            Badge(filing.tag, if (filing.important) Warning else TextSecondary)
-            Spacer(Modifier.weight(1f))
-            Note("${filing.exchange} · ${filing.whenText}")
-        }
-        Text(filing.title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary,
-            modifier = Modifier.padding(top = 6.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (filing.detail.isNotBlank()) {
-            Text(filing.detail, fontSize = 11.5.sp, lineHeight = 15.sp, color = TextSecondary,
-                maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
     }
 }

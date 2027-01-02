@@ -98,6 +98,10 @@ fun StockScreen(ticker: String) {
     var section by rememberSaveable(ticker) { mutableStateOf("Technicals") }
     var editAlert by remember { mutableStateOf(false) }
     remember { WatchStore.load(context); true }
+    var profile by remember(ticker) { mutableStateOf<Pair<Double, String>?>(null) }
+    LaunchedEffect(ticker) {
+        profile = runCatching { MarketData.profiles(listOf(ticker))[ticker] }.getOrNull()
+    }
     val watched = ticker in WatchStore.watch
 
     Column(Modifier.fillMaxSize()) {
@@ -110,6 +114,12 @@ fun StockScreen(ticker: String) {
             // Price first, then the chart, your position and the research.
             Column {
                 stock?.let { Text(it.company, fontSize = 13.sp, color = TextSecondary, maxLines = 1) }
+                profile?.let { (cap, sector) ->
+                    Text(
+                        "M.Cap ₹${capText(cap)}" + if (sector.isBlank()) "" else " · $sector",
+                        fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Accent
+                    )
+                }
                 Text(
                     quote?.let { "₹${money(it.price)}" } ?: "—",
                     fontSize = 32.sp, fontWeight = FontWeight.Bold, color = TextPrimary

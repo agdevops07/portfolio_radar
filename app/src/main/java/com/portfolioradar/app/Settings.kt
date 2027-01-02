@@ -36,6 +36,8 @@ object AppSettings {
     var averageAlert by mutableStateOf(true)
     var colorBlind by mutableStateOf(true)
     var volumeTimes by mutableStateOf(2)
+    /** How often market and scan data reload; 0 means only when you tap refresh. */
+    var marketMinutes by mutableStateOf(30)
 
     private fun prefs(context: Context) =
         context.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -50,6 +52,7 @@ object AppSettings {
         averageAlert = p.getBoolean("average", true)
         colorBlind = p.getBoolean("colorblind", true)
         volumeTimes = p.getInt("volume", 2)
+        marketMinutes = p.getInt("market", 30)
     }
 
     fun save(context: Context) {
@@ -62,6 +65,7 @@ object AppSettings {
             .putBoolean("average", averageAlert)
             .putBoolean("colorblind", colorBlind)
             .putInt("volume", volumeTimes)
+            .putInt("market", marketMinutes)
             .apply()
     }
 }
@@ -158,6 +162,10 @@ private fun RefreshPage() {
     val context = LocalContext.current
     SettingsColumn {
         Choice(
+            "Market and scan data", "Loads when you open the app, then at this interval",
+            listOf(0, 15, 30, 60), AppSettings.marketMinutes, { if (it == 0) "Paused" else "$it min" }
+        ) { AppSettings.marketMinutes = it; AppSettings.save(context) }
+        Choice(
             "App refresh", "While Portfolio is on screen, in market hours",
             listOf(5, 10, 15, 30, 60), AppSettings.appSeconds, ::seconds
         ) { AppSettings.appSeconds = it; AppSettings.save(context) }
@@ -218,6 +226,19 @@ private fun AppearancePage() {
         Toggle("Dark mode", "Use the dark theme", darkMode) {
             darkMode = it
             prefs.edit().putBoolean("dark", it).apply()
+        }
+        Panel {
+            Title("Colour theme")
+            ColorTheme.values().toList().chunked(3).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { option ->
+                        Pill(option.label, colorTheme == option) {
+                            colorTheme = option
+                            prefs.edit().putString("color", option.name).apply()
+                        }
+                    }
+                }
+            }
         }
         Toggle("Colour-blind colours", "Blue for up, orange for down", AppSettings.colorBlind) {
             AppSettings.colorBlind = it
