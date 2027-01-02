@@ -116,3 +116,4 @@ The default holdings repository is `agdevops07/portfolio-tracker-gh`. It is publ
 ## Build
 
 Open the project in Android Studio, sync Gradle and run on a device. Allow notifications for alerts. To push holdings, add a GitHub token with write access to the repository's contents under Settings → Holdings.
+

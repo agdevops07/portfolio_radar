@@ -191,9 +191,9 @@ fun HoldingsScreen() {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(16.dp))
                     .background(CardColor)
-                    .border(1.dp, Outline, RoundedCornerShape(14.dp))
+                    .border(1.dp, Outline, RoundedCornerShape(16.dp))
                     .padding(start = 14.dp, top = 11.dp, bottom = 11.dp, end = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -367,8 +367,8 @@ private fun LotDialog(lot: Lot?, onDismiss: () -> Unit, onSave: (Lot) -> Unit) {
     var quantity by remember { mutableStateOf(lot?.quantity?.toString() ?: "") }
     var price by remember { mutableStateOf(lot?.buyPrice?.toString() ?: "") }
     var date by remember { mutableStateOf(lot?.buyDate ?: "") }
-    var holder by remember { mutableStateOf(lot?.holder ?: "") }
-    var user by remember { mutableStateOf(lot?.user ?: "") }
+    var holder by remember { mutableStateOf(lot?.holder ?: HoldingsStore.lots.firstOrNull()?.holder ?: "") }
+    var user by remember { mutableStateOf(lot?.user ?: HoldingsStore.lots.firstOrNull()?.user ?: "") }
     var error by remember { mutableStateOf("") }
 
     AlertDialog(
@@ -379,12 +379,12 @@ private fun LotDialog(lot: Lot?, onDismiss: () -> Unit, onSave: (Lot) -> Unit) {
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Field("Ticker (e.g. JASH.NS)", ticker) { ticker = it }
+                TickerField("Stock name or ticker", ticker) { ticker = it }
                 Field("Quantity", quantity, KeyboardType.Number) { quantity = it }
                 Field("Buy price (₹)", price, KeyboardType.Decimal) { price = it }
-                Field("Buy date (DD-MM-YYYY)", date) { date = it }
-                Field("Holder", holder) { holder = it }
-                Field("User", user) { user = it }
+                DateField("Buy date", date) { date = it }
+                PickField("Portfolio", holder, HoldingsStore.lots.map { it.holder }.distinct()) { holder = it }
+                PickField("User", user, HoldingsStore.lots.map { it.user }.distinct()) { user = it }
                 if (error.isNotBlank()) {
                     Text(error, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
                 }
@@ -418,4 +418,83 @@ private fun Field(
         keyboardOptions = KeyboardOptions(keyboardType = keyboard),
         modifier = Modifier.fillMaxWidth()
     )
+}
+/** Picks an existing name, or lets a new one be typed. */
+@Composable
+internal fun PickField(
+    label: String,
+    value: String,
+    options: List<String>,
+    modifier: Modifier = Modifier.fillMaxWidth(),
+    onChange: (String) -> Unit
+) {
+    var open by remember { mutableStateOf(false) }
+    var adding by remember { mutableStateOf(options.isEmpty()) }
+    Column(modifier) {
+        Box {
+            OutlinedButton(
+                onClick = { open = true },
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 8.dp)
+            ) {
+                val shown = if (adding) "New" else value.ifEmpty { "Select" }
+                Text("$label: $shown ▾", fontSize = 12.sp, maxLines = 1)
+            }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                options.forEach {
+                    DropdownMenuItem(
+                        text = { Text(it) },
+                        onClick = { adding = false; onChange(it); open = false }
+                    )
+                }
+                DropdownMenuItem(
+                    text = { Text("+ Add new") },
+                    onClick = { adding = true; onChange(""); open = false }
+                )
+            }
+        }
+        if (adding) {
+            OutlinedTextField(
+                value = value,
+                onValueChange = onChange,
+                label = { Text("New ${label.lowercase()}", fontSize = 12.sp) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
+/** Opens the system calendar; the date is kept as DD-MM-YYYY. */
+@Composable
+internal fun DateField(label: String, value: String, onPick: (String) -> Unit) {
+    val context = LocalContext.current
+    OutlinedButton(
+        modifier = Modifier.fillMaxWidth(),
+        onClick = {
+            val parts = value.split('-', '/').mapNotNull { it.toIntOrNull() }
+            val start = java.util.Calendar.getInstance()
+            if (parts.size == 3) {
+                val yearFirst = parts[0] > 31
+                start.set(
+                    if (yearFirst) parts[0] else parts[2],
+                    parts[1] - 1,
+                    if (yearFirst) parts[2] else parts[0]
+                )
+            }
+            val dialog = android.app.DatePickerDialog(
+                context,
+                if (darkMode) android.R.style.Theme_DeviceDefault_Dialog_Alert
+                else android.R.style.Theme_DeviceDefault_Light_Dialog_Alert,
+                { _, year, month, day ->
+                    onPick(String.format(java.util.Locale.US, "%02d-%02d-%04d", day, month + 1, year))
+                },
+                start.get(java.util.Calendar.YEAR),
+                start.get(java.util.Calendar.MONTH),
+                start.get(java.util.Calendar.DAY_OF_MONTH)
+            )
+            dialog.datePicker.maxDate = System.currentTimeMillis()
+            dialog.show()
+        }
+    ) { Text("$label: ${value.ifEmpty { "Select" }} 📅", fontSize = 12.sp) }
 }

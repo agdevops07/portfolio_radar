@@ -1,3 +1,13 @@
 <resources>
     <string name="app_name">PortfolioRadar</string>
+    <string name="widget_portfolio_label">Portfolio value</string>
+    <string name="widget_portfolio_desc">Live portfolio value, breadth bar, best and worst movers, and filterable holdings grid.</string>
+    <string name="widget_compact_label">Compact portfolio strip</string>
+    <string name="widget_compact_desc">Glanceable single-row bar showing live status, value, day move, and total P&amp;L.</string>
+    <string name="widget_movers_label">Top movers</string>
+    <string name="widget_movers_desc">Scrollable list of all gainers and losers across your holdings, toggleable between Today and Total.</string>
+    <string name="widget_radar_label">Market &amp; radar pulse</string>
+    <string name="widget_radar_desc">Nifty 50 live move, breadth bar, above 200D count, ±5% movers, and RSI extremes.</string>
+    <string name="widget_single_label">Single-stock ticker</string>
+    <string name="widget_single_desc">Pin one holding with LTP, day move, SMA-200 badge, and optional held P&amp;L.</string>
 </resources>

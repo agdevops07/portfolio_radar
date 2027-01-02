@@ -2,6 +2,12 @@ package com.portfolioradar.app
 
 import android.content.Context
 import android.os.Bundle
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.shape.CircleShape
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -51,14 +57,20 @@ internal var darkMode by mutableStateOf(true)
 internal var hideAmounts by mutableStateOf(false)
 internal fun masked(text: String): String = if (hideAmounts) "₹••••" else text
 
-internal val Background: Color get() = if (darkMode) Color(0xFF0A0D12) else Color(0xFFF6F7FA)
-internal val CardColor: Color get() = if (darkMode) Color(0xFF121720) else Color(0xFFFFFFFF)
-internal val InsetColor: Color get() = if (darkMode) Color(0xFF1A2130) else Color(0xFFEEF1F6)
-internal val Outline: Color get() = if (darkMode) Color(0xFF263042) else Color(0xFFE2E7F0)
-internal val Accent: Color get() = if (darkMode) Color(0xFF60A5FA) else Color(0xFF2563EB)
-internal val Positive: Color get() = if (darkMode) Color(0xFF22C55E) else Color(0xFF059669)
-internal val Negative: Color get() = if (darkMode) Color(0xFFF43F5E) else Color(0xFFE11D48)
-internal val Warning: Color get() = if (darkMode) Color(0xFFF59E0B) else Color(0xFFB45309)
+internal val Background: Color get() = Color(shades.background)
+internal val CardColor: Color get() = Color(shades.card)
+internal val InsetColor: Color get() = Color(shades.inset)
+internal val Outline: Color get() = Color(shades.outline)
+internal val Accent: Color get() = Color(shades.accent)
+internal val Positive: Color get() =
+    if (AppSettings.colorBlind) Color(if (darkMode) 0xFF38BDF8 else 0xFF0369A1)
+    else if (darkMode) Color(0xFF22C55E) else Color(0xFF059669)
+internal val Negative: Color get() =
+    if (AppSettings.colorBlind) Color(if (darkMode) 0xFFFB923C else 0xFFC2410C)
+    else if (darkMode) Color(0xFFF43F5E) else Color(0xFFE11D48)
+internal val Warning: Color get() =
+    if (AppSettings.colorBlind) Color(if (darkMode) 0xFFFDE047 else 0xFF7C5E00)
+    else if (darkMode) Color(0xFFF59E0B) else Color(0xFFB45309)
 internal val TextPrimary: Color get() = if (darkMode) Color(0xFFF1F5F9) else Color(0xFF0F172A)
 internal val TextSecondary: Color get() = if (darkMode) Color(0xFF94A3B8) else Color(0xFF64748B)
 internal const val TABULAR_NUMS = "tnum"
@@ -108,9 +120,12 @@ private enum class SortMode(val label: String) {
     WATCHLIST("Watchlist"), CHANGE("Day change"), RSI("Daily RSI"), SMA200("vs 200D")
 }
 
+private var pendingTab by mutableStateOf<Int?>(null)
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        readOpenTab(intent)
 
         HoldingsStore.load(this)
         QuoteStore.load(this)
@@ -123,6 +138,11 @@ class MainActivity : ComponentActivity() {
         val themePrefs = getSharedPreferences("theme", Context.MODE_PRIVATE)
         darkMode = themePrefs.getBoolean("dark", true)
         hideAmounts = themePrefs.getBoolean("hide", false)
+        compactView = themePrefs.getBoolean("compact", false)
+        colorTheme = ColorTheme.values().firstOrNull { it.name == themePrefs.getString("color", null) }
+            ?: ColorTheme.OCEAN
+        AppSettings.load(this)
+        if (savedInstanceState == null) Freshness.reset()
 
         setContent {
             SideEffect {
@@ -135,6 +155,13 @@ class MainActivity : ComponentActivity() {
             }
             val base = if (darkMode) darkColorScheme() else lightColorScheme()
             MaterialTheme(
+                shapes = Shapes(
+                    extraSmall = RoundedCornerShape(12.dp),
+                    small = RoundedCornerShape(12.dp),
+                    medium = RoundedCornerShape(16.dp),
+                    large = RoundedCornerShape(16.dp),
+                    extraLarge = RoundedCornerShape(20.dp)
+                ),
                 colorScheme = base.copy(
                     primary = Accent,
                     onPrimary = if (darkMode) Color.Black else Color.White,
@@ -144,63 +171,117 @@ class MainActivity : ComponentActivity() {
                     onSurface = TextPrimary,
                     onSurfaceVariant = TextSecondary,
                     surfaceContainerHigh = CardColor,
+                    surfaceContainer = CardColor,
+                    surfaceContainerLow = CardColor,
+                    surfaceContainerHighest = InsetColor,
+                    surfaceVariant = InsetColor,
+                    surfaceTint = CardColor,
+                    primaryContainer = InsetColor,
+                    onPrimaryContainer = TextPrimary,
+                    secondaryContainer = InsetColor,
+                    onSecondaryContainer = TextPrimary,
+                    outlineVariant = Outline,
                     outline = Outline
                 )
             ) {
                 Surface(modifier = Modifier.fillMaxSize(), color = Background) {
-                    AppTabs(this@MainActivity)
+                    // Compact draws every page a size smaller, so more fits and nothing is squeezed.
+                    val normal = LocalDensity.current
+                    val density = if (compactView) Density(normal.density * 0.85f, normal.fontScale) else normal
+                    CompositionLocalProvider(LocalDensity provides density) {
+                        AppTabs(this@MainActivity)
+                    }
                 }
             }
         }
     }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        readOpenTab(intent)
+    }
+
+    private fun readOpenTab(intent: android.content.Intent?) {
+        if (intent?.hasExtra(EXTRA_OPEN_TAB) == true) {
+            pendingTab = intent.getIntExtra(EXTRA_OPEN_TAB, 0).coerceIn(0, TAB_TITLES.lastIndex)
+            intent.removeExtra(EXTRA_OPEN_TAB)
+        }
+    }
 }
 
-private val TAB_TITLES = listOf("Portfolio", "Radar", "Holdings")
+private val TAB_TITLES = listOf("Portfolio", "Radar", "Settings", "Watch", "Home", "Scans")
 
 @Composable
 private fun AppTabs(context: Context) {
-    var tab by rememberSaveable { mutableStateOf(0) }
+    var tab by rememberSaveable { mutableStateOf(4) }
+    LaunchedEffect(pendingTab) {
+        pendingTab?.let {
+            StockNav.ticker = null
+            tab = it
+            pendingTab = null
+        }
+    }
     // Keeps each tab's scroll position and filters while you switch.
     val saved = rememberSaveableStateHolder()
     val prefs = context.getSharedPreferences("theme", Context.MODE_PRIVATE)
 
-    BackHandler(enabled = tab != 0) { tab = 0 }
+    BackHandler(enabled = tab != 4) { tab = 4 }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(Background)
-                .statusBarsPadding()
-                .padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    TAB_TITLES[tab],
-                    fontSize = 23.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = TextPrimary,
-                    letterSpacing = (-0.4).sp
-                )
-            }
-            HeaderToggleChip(if (hideAmounts) "Show ₹" else "Hide ₹", hideAmounts) {
-                hideAmounts = !hideAmounts
-                prefs.edit().putBoolean("hide", hideAmounts).apply()
-            }
-            HeaderToggleChip(if (darkMode) "☀ Day" else "☾ Night", false) {
-                darkMode = !darkMode
-                prefs.edit().putBoolean("dark", darkMode).apply()
+        if (StockNav.ticker != null || StockNav.subPage) {
+            Spacer(Modifier.statusBarsPadding())
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Background)
+                    .statusBarsPadding()
+                    .padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        TAB_TITLES[tab],
+                        fontSize = 23.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimary,
+                        letterSpacing = (-0.4).sp
+                    )
+                    if (tab == 0) Text(
+                        (if (Market.isOpen()) "● " else "○ ") + QuoteStore.timeText(),
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        color = if (Market.isOpen()) Positive else TextSecondary
+                    )
+                }
+                if (tab == 0) HeaderToggleChip(if (portfolioLoading) "…" else "↻", portfolioLoading) {
+                    if (!portfolioLoading) portfolioRefresh++
+                }
+                HeaderIcon("compact", compactView, "Compact view") {
+                    compactView = !compactView
+                    prefs.edit().putBoolean("compact", compactView).apply()
+                }
+                HeaderIcon("eye", hideAmounts, if (hideAmounts) "Show amounts" else "Hide amounts") {
+                    hideAmounts = !hideAmounts
+                    prefs.edit().putBoolean("hide", hideAmounts).apply()
+                    PortfolioWidget.updateAll(context)
+                }
+                HeaderIcon("gear", tab == 2, "Settings") { tab = 2 }
             }
         }
         HorizontalDivider(color = Outline.copy(alpha = 0.7f))
         Box(Modifier.weight(1f).consumeWindowInsets(WindowInsets.navigationBars)) {
-            saved.SaveableStateProvider(tab) {
+            val open = StockNav.ticker
+            if (open != null) StockScreen(open) else saved.SaveableStateProvider(tab) {
                 when (tab) {
                     0 -> PortfolioScreen()
                     1 -> Dashboard(context)
-                    else -> HoldingsScreen()
+                    3 -> WatchScreen()
+                    4 -> MarketScreen { tab = 0 }
+                    5 -> ScansScreen()
+                    else -> SettingsScreen()
                 }
             }
         }
@@ -209,10 +290,11 @@ private fun AppTabs(context: Context) {
             containerColor = CardColor,
             tonalElevation = 0.dp
         ) {
-            TAB_TITLES.forEachIndexed { index, title ->
+            listOf(4, 0, 1, 5, 3).forEach { index ->
+                val title = TAB_TITLES[index]
                 NavigationBarItem(
                     selected = tab == index,
-                    onClick = { tab = index },
+                    onClick = { StockNav.ticker = null; tab = index },
                     icon = { TabIcon(index) },
                     label = {
                         Text(
@@ -252,6 +334,53 @@ private fun HeaderToggleChip(label: String, active: Boolean, onClick: () -> Unit
     )
 }
 
+/** A round header button with a drawn symbol. */
+@Composable
+private fun HeaderIcon(kind: String, active: Boolean, label: String, onClick: () -> Unit) {
+    val color = if (active) Accent else TextSecondary
+    Box(
+        Modifier.size(36.dp).clip(CircleShape)
+            .background(if (active) Accent.copy(alpha = 0.16f) else CardColor)
+            .border(1.dp, if (active) Accent else Outline, CircleShape)
+            .clickable(onClickLabel = label, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(Modifier.size(19.dp)) {
+            val w = 1.7.dp.toPx()
+            val line = Stroke(w, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            when (kind) {
+                "eye" -> {
+                    drawOval(color, Offset(w / 2, size.height * 0.22f),
+                        androidx.compose.ui.geometry.Size(size.width - w, size.height * 0.56f), style = line)
+                    drawCircle(color, size.minDimension * 0.13f, center)
+                    // Struck through while amounts are hidden.
+                    if (active) drawLine(color, Offset(w, size.height - w), Offset(size.width - w, w), w)
+                }
+                "compact" -> listOf(0.1f, 0.56f).forEach { x ->
+                    listOf(0.1f, 0.56f).forEach { y ->
+                        drawRect(color, Offset(size.width * x, size.height * y),
+                            androidx.compose.ui.geometry.Size(size.width * 0.34f, size.height * 0.34f), style = line)
+                    }
+                }
+                else -> {
+                    drawCircle(color, size.minDimension * 0.28f, center, style = line)
+                    drawCircle(color, size.minDimension * 0.08f, center)
+                    for (i in 0 until 8) {
+                        val angle = Math.PI / 4 * i
+                        val x = kotlin.math.cos(angle).toFloat()
+                        val y = kotlin.math.sin(angle).toFloat()
+                        val inner = size.minDimension * 0.32f
+                        val outer = size.minDimension * 0.47f
+                        drawLine(color, center + Offset(x * inner, y * inner),
+                            center + Offset(x * outer, y * outer), w * 1.3f)
+                    }
+                }
+            }
+        }
+    }
+}
+
 /** Drawn here so no icon library is needed. */
 @Composable
 private fun TabIcon(index: Int) {
@@ -270,7 +399,29 @@ private fun TabIcon(index: Int) {
                 drawCircle(color, size.minDimension / 5, style = line)
                 drawLine(color, center, Offset(size.width * 0.8f, size.height * 0.2f), w, cap = androidx.compose.ui.graphics.StrokeCap.Round)
             }
-            else -> listOf(0.26f, 0.5f, 0.74f).forEach {
+            3 -> {
+                // An eye, for the watchlist.
+                drawOval(
+                    color, Offset(w, size.height * 0.22f),
+                    androidx.compose.ui.geometry.Size(size.width - 2 * w, size.height * 0.56f), style = line
+                )
+                drawCircle(color, size.minDimension / 7, center)
+            }
+            4 -> listOf(0.25f to 0.6f, 0.5f to 0.25f, 0.75f to 0.45f).forEach { (x, top) ->
+                // Bars, for the market.
+                drawLine(
+                    color, Offset(size.width * x, size.height - w), Offset(size.width * x, size.height * top),
+                    w * 1.4f, cap = androidx.compose.ui.graphics.StrokeCap.Round
+                )
+            }
+            5 -> {
+                // A magnifier, for scans.
+                drawCircle(color, size.minDimension * 0.3f, Offset(size.width * 0.42f, size.height * 0.42f), style = line)
+                drawLine(color, Offset(size.width * 0.64f, size.height * 0.64f),
+                    Offset(size.width - w, size.height - w), w, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            }
+            else -> listOf(0.26f to 0.65f, 0.5f to 0.35f, 0.74f to 0.55f).forEach { (it, knob) ->
+                drawCircle(color, 2.6.dp.toPx(), Offset(size.width * knob, size.height * it))
                 drawLine(
                     color,
                     Offset(w, size.height * it),
@@ -393,7 +544,7 @@ fun Dashboard(context: Context) {
         if (live) {
             val tapped = refreshTaps > handled
             handled = refreshTaps
-            LiveRadar.refresh(force = tapped)
+            LiveRadar.refresh(force = tapped, context = context.applicationContext)
         }
     }
 
@@ -521,6 +672,67 @@ fun Dashboard(context: Context) {
     }
 }
 
+/** Every stock on one screen: the tiles share the space left, so nothing scrolls. */
+@Composable
+private fun CompactRadar(
+    stocks: List<StockSnapshot>, live: Boolean, filter: StageFilter,
+    onLive: (Boolean) -> Unit, onFilter: (StageFilter) -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxSize().padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Pill(if (live) "Live ⇄" else "Imported ⇄", false) { onLive(!live) }
+            StageFilter.values().forEach { Pill(it.label, filter == it, Modifier.weight(1f)) { onFilter(it) } }
+        }
+        if (stocks.isEmpty()) Text("No stocks to show.", color = TextSecondary)
+        else BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val columns = when {
+                stocks.size <= 6 -> 1
+                stocks.size <= 18 -> 2
+                else -> 3
+            }
+            val count = (stocks.size + columns - 1) / columns
+            val height = minOf((maxHeight - 4.dp * (count - 1)) / count, 76.dp)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                stocks.chunked(columns).forEach { group ->
+                    Row(Modifier.height(height), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        group.forEach { CompactStock(it, height >= 52.dp, Modifier.weight(1f).fillMaxHeight()) }
+                        repeat(columns - group.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactStock(stock: StockSnapshot, detailed: Boolean, modifier: Modifier) {
+    val shape = RoundedCornerShape(8.dp)
+    Column(
+        modifier = modifier.clip(shape).background(CardColor).border(1.dp, Outline, shape)
+            .clickable {
+                StockNav.ticker = HoldingsStore.lots.map { it.ticker }
+                    .firstOrNull { it.removeSuffix(".NS").removeSuffix("-SM") == stock.symbol }
+                    ?: "${stock.symbol}.NS"
+            }
+            .padding(horizontal = 6.dp),
+        verticalArrangement = Arrangement.Center
+    ) {
+        Row {
+            Text(stock.symbol, Modifier.weight(1f), fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("${signed(stock.change)}%", fontSize = 12.sp, color = toneOf(stock.change), maxLines = 1)
+        }
+        Text("₹${money(stock.close)}", fontSize = 11.sp, color = TextPrimary, maxLines = 1)
+        if (detailed) Text(
+            "RSI ${whole(stock.rsiDaily)} · 200D ${signed(stock.sma200Pct)}%",
+            fontSize = 10.sp, color = stageColor(stock), maxLines = 1
+        )
+    }
+}
+
 @Composable
 private fun Header(
     subtitle: String,
@@ -575,9 +787,9 @@ private fun Summary(stocks: List<StockSnapshot>) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(CardColor)
-            .border(1.dp, Outline, RoundedCornerShape(18.dp))
+            .border(1.dp, Outline, RoundedCornerShape(16.dp))
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -649,14 +861,17 @@ internal fun Pill(
 
 @Composable
 fun StockCard(stock: StockSnapshot) {
-    var expanded by rememberSaveable { mutableStateOf(false) }
     val tabular = TextStyle(fontFeatureSettings = TABULAR_NUMS)
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .clickable { expanded = !expanded },
+            .clickable {
+                StockNav.ticker = HoldingsStore.lots.map { it.ticker }
+                    .firstOrNull { it.removeSuffix(".NS").removeSuffix("-SM") == stock.symbol }
+                    ?: "${stock.symbol}.NS"
+            },
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = CardColor),
         border = BorderStroke(1.dp, Outline)
@@ -727,48 +942,46 @@ fun StockCard(stock: StockSnapshot) {
                 }
             }
 
-            if (expanded) {
-                val ticker = HoldingsStore.lots.map { it.ticker }
-                    .firstOrNull { it.removeSuffix(".NS").removeSuffix("-SM") == stock.symbol } ?: "${stock.symbol}.NS"
-                val heldQty = HoldingsStore.lots.filter { it.ticker == ticker }.sumOf { it.quantity }
-                Spacer(Modifier.height(14.dp))
-                HorizontalDivider(color = Outline.copy(alpha = 0.7f))
-                Spacer(Modifier.height(12.dp))
-
-                StockDetailsTabs(
-                    ticker = ticker,
-                    symbol = stock.symbol,
-                    companyName = stock.company,
-                    heldQty = heldQty
-                )
-                Spacer(Modifier.height(12.dp))
-                RangeBar("52-week range", stock.low52, stock.high52, stock.close)
-                Spacer(Modifier.height(12.dp))
-                RangeBar("Support to resistance", stock.support, stock.resistance, stock.close)
-
-                Spacer(Modifier.height(14.dp))
-                MetricPair("MACD / Signal", "${money(stock.macdValue)} / ${money(stock.macdSignal)}",
-                    "ADX", money(stock.adx))
-                MetricPair("ATR", "${money(stock.atrPercent)}%",
-                    "Volume vs avg", "${money(stock.volumeRatio)}x")
-
-                MetricLine("EMA cross", stock.emaCross)
-                MetricLine("Relative strength", stock.relativeStrength)
-                MetricLine("1Y trend", stock.trend)
-            }
-
-            Spacer(Modifier.height(8.dp))
-            Text(
-                if (expanded) "Show less ▲" else "Details ▼",
-                modifier = Modifier.fillMaxWidth(),
-                textAlign = TextAlign.Center,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
-                color = Accent
-            )
         }
     }
 }
+
+/** Everything the daily history says about one stock. */
+@Composable
+internal fun TechnicalDetails(stock: StockSnapshot) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SectionCard {
+            SectionTitle("Trend")
+            Tag(stock.stage, stageColor(stock))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                SmaBox("vs 20D", stock.sma20Pct, Modifier.weight(1f))
+                SmaBox("vs 50D", stock.sma50Pct, Modifier.weight(1f))
+                SmaBox("vs 200D", stock.sma200Pct, Modifier.weight(1f))
+            }
+            MetricLine("EMA cross", stock.emaCross)
+            MetricLine("1Y trend", stock.trend)
+            MetricLine("Relative strength", stock.relativeStrength)
+        }
+        SectionCard {
+            SectionTitle("Momentum")
+            MetricPair("RSI daily", money(stock.rsiDaily), "RSI weekly", money(stock.rsiWeekly))
+            if (stock.rsiDaily.isFinite()) RsiGauge(stock.rsiDaily)
+            MetricPair("MACD / Signal", "${money(stock.macdValue)} / ${money(stock.macdSignal)}",
+                "ADX", money(stock.adx))
+        }
+        SectionCard {
+            SectionTitle("Levels and volume")
+            RangeBar("52-week range", stock.low52, stock.high52, stock.close)
+            RangeBar("Support to resistance", stock.support, stock.resistance, stock.close)
+            MetricPair("ATR", "${money(stock.atrPercent)}%",
+                "Volume vs avg", "${money(stock.volumeRatio)}x")
+        }
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String) =
+    Text(text, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
 
 @Composable
 private fun RsiGauge(rsi: Double) {

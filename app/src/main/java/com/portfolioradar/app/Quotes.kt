@@ -71,8 +71,13 @@ object Refresher {
     private val mutex = Mutex()
 
     suspend fun refresh(context: Context) = mutex.withLock {
+        AppSettings.load(context)
         HoldingsStore.sync(context)
-        val tickers = HoldingsStore.lots.map { it.ticker }.distinct()
+        val holdingsTickers = HoldingsStore.lots.map { it.ticker }.distinct()
+        WatchStore.load(context)
+        val wanted = (holdingsTickers + WatchStore.tickers()).distinct()
+        // Nifty is always fetched: the portfolio chart compares against it.
+        val tickers = (wanted + NIFTY_TICKER).distinct()
         QuoteStore.update(context, tickers, YahooFinance.fetchAll(tickers))
         PortfolioWidget.updateAll(context)
         // An alert problem must never break a price refresh.
