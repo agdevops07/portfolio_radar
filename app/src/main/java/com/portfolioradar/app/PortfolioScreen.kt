@@ -40,8 +40,8 @@ fun PortfolioScreen() {
     val activity = LocalContext.current as ComponentActivity
     var holder by rememberSaveable { mutableStateOf<String?>(null) }
     var user by rememberSaveable { mutableStateOf<String?>(null) }
-    var pricesOnly by rememberSaveable { mutableStateOf(false) }
     var order by rememberSaveable { mutableStateOf(Order.VALUE) }
+    var view by rememberSaveable { mutableStateOf("Holdings") }
     val quotes = QuoteStore.quotes
     val failed = QuoteStore.failed
 
@@ -106,12 +106,11 @@ fun PortfolioScreen() {
             DropChip("Sort: ${order.label}", false, Order.values().map { it.label }) {
                 order = Order.values()[it]
             }
-            Pill("Prices", pricesOnly) { pricesOnly = !pricesOnly }
         }
     }
 
     if (compactView) {
-        CompactPage(rows, quotes, pricesOnly, failed.toSet(), filters)
+        CompactPage(rows, quotes, failed.toSet(), filters)
         return
     }
 
@@ -136,8 +135,17 @@ fun PortfolioScreen() {
         }
 
         item { filters() }
+        item { Segments(listOf("Holdings", "Insights"), view, { it }) { view = it } }
 
-        if (!pricesOnly && rows.isNotEmpty()) {
+        if (rows.isNotEmpty() && view == "Insights") {
+            item(key = "insights") {
+                PortfolioInsights(rows, quotes, HoldingsStore.lots.filter {
+                    (activeHolder == null || it.holder == activeHolder) && (activeUser == null || it.user == activeUser)
+                })
+            }
+        }
+
+        if (rows.isNotEmpty() && view == "Holdings") {
             item(key = "totals") { Totals(rows, quotes) }
             // A fixed key keeps the chosen period when the error banner comes and goes.
             if (!hideAmounts) item(key = "chart") { PortfolioChart(rows) }
@@ -155,11 +163,11 @@ fun PortfolioScreen() {
             }
         }
 
-        items(rows, key = { it.ticker }) { position ->
+        items(if (view == "Holdings") rows else emptyList(), key = { it.ticker }) { position ->
             val quote = quotes[position.ticker]
             val weight = if (quote != null && totalValue > 0)
                 position.quantity * quote.price / totalValue * 100 else null
-            PositionCard(position, quote, pricesOnly, position.ticker in failed, weight)
+            PositionCard(position, quote, position.ticker in failed, weight)
         }
     }
 }
@@ -262,7 +270,7 @@ private fun Totals(rows: List<Position>, quotes: Map<String, Quote>) {
 }
 
 @Composable
-private fun PositionCard(position: Position, quote: Quote?, pricesOnly: Boolean, stale: Boolean, weight: Double?) {
+private fun PositionCard(position: Position, quote: Quote?, stale: Boolean, weight: Double?) {
     val symbol = position.ticker.removeSuffix(".NS").removeSuffix("-SM")
     val previous = quote?.previousClose
     val change = if (quote != null && previous != null) quote.price - previous else null
@@ -291,7 +299,7 @@ private fun PositionCard(position: Position, quote: Quote?, pricesOnly: Boolean,
                         color = TextPrimary,
                         maxLines = 1
                     )
-                    if (weight != null && !pricesOnly) {
+                    if (weight != null) {
                         Text(
                             "${String.format(java.util.Locale.US, "%.1f", weight)}%",
                             modifier = Modifier
@@ -309,10 +317,8 @@ private fun PositionCard(position: Position, quote: Quote?, pricesOnly: Boolean,
                 Text(
                     buildString {
                         append("Prev ${previous?.let { "₹${money(it)}" } ?: "—"}")
-                        if (!pricesOnly) {
-                            append(" · ")
-                            append(if (hideAmounts) "Qty ••" else "${position.quantity} @ ₹${money(position.averagePrice)}")
-                        }
+                        append(" · ")
+                        append(if (hideAmounts) "Qty ••" else "${position.quantity} @ ₹${money(position.averagePrice)}")
                     },
                     fontSize = 12.sp,
                     color = TextSecondary,
@@ -346,7 +352,7 @@ private fun PositionCard(position: Position, quote: Quote?, pricesOnly: Boolean,
             }
         }
 
-        if (!pricesOnly && weight != null) {
+        if (weight != null) {
             Spacer(Modifier.height(8.dp))
             Box(
                 modifier = Modifier
@@ -365,38 +371,35 @@ private fun PositionCard(position: Position, quote: Quote?, pricesOnly: Boolean,
             }
         }
 
-        if (!pricesOnly) {
-            Spacer(Modifier.height(10.dp))
-            HorizontalDivider(color = Outline.copy(alpha = 0.7f))
-            Spacer(Modifier.height(8.dp))
-            Row {
-                Column(modifier = Modifier.weight(1f)) {
-                    val dayGain = change?.let { position.quantity * it }
-                    Text("Day P&L", fontSize = 11.sp, color = TextSecondary)
-                    Text(
-                        dayGain?.let { masked(signedRupees(it)) } ?: "—",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = dayGain?.let { toneOf(it) } ?: TextSecondary,
-                        style = tabular
-                    )
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    val gain = quote?.let { position.quantity * it.price - position.invested }
-                    Text("Total P&L", fontSize = 11.sp, color = TextSecondary)
-                    Text(
-                        gain?.let {
-                            "${masked(signedRupees(it))} (${signed(it / position.invested * 100)}%)"
-                        } ?: "—",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = gain?.let { toneOf(it) } ?: TextSecondary,
-                        style = tabular
-                    )
-                }
+        Spacer(Modifier.height(10.dp))
+        HorizontalDivider(color = Outline.copy(alpha = 0.7f))
+        Spacer(Modifier.height(8.dp))
+        Row {
+            Column(modifier = Modifier.weight(1f)) {
+                val dayGain = change?.let { position.quantity * it }
+                Text("Day P&L", fontSize = 11.sp, color = TextSecondary)
+                Text(
+                    dayGain?.let { masked(signedRupees(it)) } ?: "—",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = dayGain?.let { toneOf(it) } ?: TextSecondary,
+                    style = tabular
+                )
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                val gain = quote?.let { position.quantity * it.price - position.invested }
+                Text("Total P&L", fontSize = 11.sp, color = TextSecondary)
+                Text(
+                    gain?.let {
+                        "${masked(signedRupees(it))} (${signed(it / position.invested * 100)}%)"
+                    } ?: "—",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = gain?.let { toneOf(it) } ?: TextSecondary,
+                    style = tabular
+                )
             }
         }
-
     }
 }
 
@@ -463,7 +466,7 @@ private fun Line(left: String, right: String, color: Color, title: Boolean = fal
 /** Everything on one screen: the cards share the space left, so nothing scrolls. */
 @Composable
 private fun CompactPage(
-    rows: List<Position>, quotes: Map<String, Quote>, pricesOnly: Boolean,
+    rows: List<Position>, quotes: Map<String, Quote>,
     failed: Set<String>, filters: @Composable () -> Unit
 ) {
     Column(
@@ -476,7 +479,7 @@ private fun CompactPage(
             fontSize = 11.sp, color = Warning, maxLines = 1,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
         )
-        if (!pricesOnly && rows.isNotEmpty()) CompactTotals(rows, quotes)
+        if (rows.isNotEmpty()) CompactTotals(rows, quotes)
         if (rows.isEmpty()) Text("No holdings to show.", color = TextSecondary)
         else BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val columns = when {
@@ -498,7 +501,7 @@ private fun CompactPage(
                     ) {
                         group.forEach {
                             HoldingCard(
-                                it, quotes[it.ticker], pricesOnly, it.ticker in failed, lines, columns >= 3,
+                                it, quotes[it.ticker], it.ticker in failed, lines, columns >= 3,
                                 Modifier.weight(1f).fillMaxHeight()
                             )
                         }
@@ -513,7 +516,7 @@ private fun CompactPage(
 /** One holding; smaller cards keep only the most useful lines. An amber border means an old price. */
 @Composable
 private fun HoldingCard(
-    position: Position, quote: Quote?, pricesOnly: Boolean, stale: Boolean,
+    position: Position, quote: Quote?, stale: Boolean,
     lines: Int, narrow: Boolean, modifier: Modifier
 ) {
     val name = position.ticker.substringBefore('.').removeSuffix("-SM")
@@ -538,13 +541,10 @@ private fun HoldingCard(
         verticalArrangement = Arrangement.Center
     ) {
         val dayPercent = percent?.let { "${signed(it)}%" } ?: "—"
-        val today = if (pricesOnly || narrow || change == null) "" else " ($dayPercent)"
+        val today = if (narrow || change == null) "" else " ($dayPercent)"
         // The top line always names the stock; small cards show its day change there.
         Line(name, if (lines >= 3) price else dayPercent, if (lines >= 3) TextPrimary else dayTone, title = true)
-        if (pricesOnly) {
-            if (lines >= 3) Line("Today", dayPercent, dayTone)
-            else if (lines == 2) Line("Price", price, TextPrimary)
-        } else if (lines == 2) {
+        if (lines == 2) {
             Line("Day $day", if (narrow) "" else "P&L $total", dayTone)
         } else if (lines >= 3) {
             Line("Today", day + today, dayTone)

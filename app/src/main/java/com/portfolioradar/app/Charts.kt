@@ -39,7 +39,7 @@ import java.util.TimeZone
 import kotlin.math.roundToInt
 
 private enum class Span(val label: String, val sessions: Int) {
-    DAY("1D", 0), MONTH("1M", 22), HALF("6M", 126), YEAR("1Y", 252),
+    DAY("1D", 0), WEEK("5D", 6), MONTH("1M", 22), QUARTER("3M", 66), HALF("6M", 126), YEAR("1Y", 252),
     TWO_YEARS("2Y", 504), THREE_YEARS("3Y", 756), FIVE_YEARS("5Y", 1260)
 }
 
@@ -453,7 +453,7 @@ fun StockChart(symbol: String) {
                 val close = history.map { it.second }
                 val start = maxOf(close.size - span.sessions, 0)
                 fun average(n: Int) =
-                    (start until close.size).map { Indicators.sma(close, n, close.size - 1 - it) }
+                    if (span.sessions < Span.MONTH.sessions) emptyList() else (start until close.size).map { Indicators.sma(close, n, close.size - 1 - it) }
                 times = history.drop(start).map { it.first }
                 ChartData(
                     close.drop(start), average(50), average(200),
@@ -483,7 +483,7 @@ fun StockChart(symbol: String) {
         SpanPicker(span) { span = it }
         LineChart(data)
         CompareLegend(symbol, data, selected)
-        if (span != Span.DAY) {
+        if (span.sessions >= Span.MONTH.sessions) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 LegendItem("50D SMA", Accent)
                 LegendItem("200D SMA", Warning)

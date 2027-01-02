@@ -196,7 +196,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private val TAB_TITLES = listOf("Portfolio", "Radar", "Settings", "Watch")
+private val TAB_TITLES = listOf("Portfolio", "Radar", "Settings", "Watch", "Market")
 
 @Composable
 private fun AppTabs(context: Context) {
@@ -245,7 +245,7 @@ private fun AppTabs(context: Context) {
                 if (tab == 0) HeaderToggleChip(if (portfolioLoading) "…" else "↻", portfolioLoading) {
                     if (!portfolioLoading) portfolioRefresh++
                 }
-                if (tab == 0) HeaderToggleChip("Compact", compactView) {
+                if (tab == 0 || tab == 1) HeaderToggleChip("Compact", compactView) {
                     compactView = !compactView
                     prefs.edit().putBoolean("compact", compactView).apply()
                 }
@@ -264,6 +264,7 @@ private fun AppTabs(context: Context) {
                     0 -> PortfolioScreen()
                     1 -> Dashboard(context)
                     3 -> WatchScreen()
+                    4 -> MarketScreen()
                     else -> SettingsScreen()
                 }
             }
@@ -273,7 +274,7 @@ private fun AppTabs(context: Context) {
             containerColor = CardColor,
             tonalElevation = 0.dp
         ) {
-            listOf(0, 1, 3, 2).forEach { index ->
+            listOf(0, 1, 4, 3, 2).forEach { index ->
                 val title = TAB_TITLES[index]
                 NavigationBarItem(
                     selected = tab == index,
@@ -342,6 +343,13 @@ private fun TabIcon(index: Int) {
                     androidx.compose.ui.geometry.Size(size.width - 2 * w, size.height * 0.56f), style = line
                 )
                 drawCircle(color, size.minDimension / 7, center)
+            }
+            4 -> listOf(0.25f to 0.6f, 0.5f to 0.25f, 0.75f to 0.45f).forEach { (x, top) ->
+                // Bars, for the market.
+                drawLine(
+                    color, Offset(size.width * x, size.height - w), Offset(size.width * x, size.height * top),
+                    w * 1.4f, cap = androidx.compose.ui.graphics.StrokeCap.Round
+                )
             }
             else -> listOf(0.26f to 0.65f, 0.5f to 0.35f, 0.74f to 0.55f).forEach { (it, knob) ->
                 drawCircle(color, 2.6.dp.toPx(), Offset(size.width * knob, size.height * it))
@@ -488,7 +496,9 @@ fun Dashboard(context: Context) {
         }
     }
 
-    LazyColumn(
+    if (compactView) {
+        CompactRadar(visible, live, filter, { live = it }, { filter = it })
+    } else LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -591,6 +601,67 @@ fun Dashboard(context: Context) {
                 importSuccess = "Imported ${result.second.size} stocks successfully."
                 showImport = false
             }
+        )
+    }
+}
+
+/** Every stock on one screen: the tiles share the space left, so nothing scrolls. */
+@Composable
+private fun CompactRadar(
+    stocks: List<StockSnapshot>, live: Boolean, filter: StageFilter,
+    onLive: (Boolean) -> Unit, onFilter: (StageFilter) -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxSize().padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Pill(if (live) "Live ⇄" else "Imported ⇄", false) { onLive(!live) }
+            StageFilter.values().forEach { Pill(it.label, filter == it, Modifier.weight(1f)) { onFilter(it) } }
+        }
+        if (stocks.isEmpty()) Text("No stocks to show.", color = TextSecondary)
+        else BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val columns = when {
+                stocks.size <= 6 -> 1
+                stocks.size <= 18 -> 2
+                else -> 3
+            }
+            val count = (stocks.size + columns - 1) / columns
+            val height = minOf((maxHeight - 4.dp * (count - 1)) / count, 76.dp)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                stocks.chunked(columns).forEach { group ->
+                    Row(Modifier.height(height), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        group.forEach { CompactStock(it, height >= 52.dp, Modifier.weight(1f).fillMaxHeight()) }
+                        repeat(columns - group.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactStock(stock: StockSnapshot, detailed: Boolean, modifier: Modifier) {
+    val shape = RoundedCornerShape(8.dp)
+    Column(
+        modifier = modifier.clip(shape).background(CardColor).border(1.dp, Outline, shape)
+            .clickable {
+                StockNav.ticker = HoldingsStore.lots.map { it.ticker }
+                    .firstOrNull { it.removeSuffix(".NS").removeSuffix("-SM") == stock.symbol }
+                    ?: "${stock.symbol}.NS"
+            }
+            .padding(horizontal = 6.dp),
+        verticalArrangement = Arrangement.Center
+    ) {
+        Row {
+            Text(stock.symbol, Modifier.weight(1f), fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("${signed(stock.change)}%", fontSize = 12.sp, color = toneOf(stock.change), maxLines = 1)
+        }
+        Text("₹${money(stock.close)}", fontSize = 11.sp, color = TextPrimary, maxLines = 1)
+        if (detailed) Text(
+            "RSI ${whole(stock.rsiDaily)} · 200D ${signed(stock.sma200Pct)}%",
+            fontSize = 10.sp, color = stageColor(stock), maxLines = 1
         )
     }
 }
